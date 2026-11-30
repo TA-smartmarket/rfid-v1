@@ -1,0 +1,54 @@
+/* ============================================================
+   MONOLITH — SPACING, RADII, BORDERS, LAYOUT
+   Grid-aligned. Sharp corners. Hairline borders.
+   ============================================================ */
+
+:root {
+  /* --- Spacing scale (4px base, 2px micro) ---------------- */
+  --space-0: 0;
+  --space-px: 1px;
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 20px;
+  --space-8: 24px;
+  --space-9: 32px;
+  --space-10: 40px;
+  --space-11: 48px;
+  --space-12: 64px;
+  --space-13: 80px;
+  --space-14: 96px;
+  --space-15: 128px;
+
+  /* --- Radii — terminal-sharp. Nothing is pill-soft
+         except deliberate dots/switches. ------------------- */
+  --radius-0: 0px;
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 999px;
+
+  /* --- Borders -------------------------------------------- */
+  --border-width: 1px;
+  --border-width-strong: 1.5px;
+
+  /* --- Layout -------------------------------------------- */
+  --container-sm: 640px;
+  --container-md: 880px;
+  --container-lg: 1120px;
+  --container-xl: 1320px;
+
+  /* Desktop-app chrome metrics */
+  --titlebar-h: 38px;
+  --statusbar-h: 26px;
+  --sidebar-w: 240px;
+
+  /* Control sizing */
+  --control-h-sm: 26px;
+  --control-h-md: 32px;
+  --control-h-lg: 40px;
+}

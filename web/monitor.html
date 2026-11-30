@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monitor Sensor</title>
+  <meta name="description" content="Monitor teknis node sensor RC522 + HX711: grafik berat, raw, dan noise, log event, dan konsol perintah.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f4f7fa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19h8'/%3E%3Cpath d='m4 17 6-6-6-6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/monolith/fonts.css">
+  <link rel="stylesheet" href="vendor/monolith/colors.css">
+  <link rel="stylesheet" href="vendor/monolith/typography.css">
+  <link rel="stylesheet" href="vendor/monolith/spacing.css">
+  <link rel="stylesheet" href="vendor/monolith/effects.css">
+  <link rel="stylesheet" href="vendor/monolith/base.css">
+  <link rel="stylesheet" href="css/monitor.css">
+  <script type="module" src="js/monitor/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="kicker">SMART MARKET</span>
+      <h1 class="brand-title">MONITOR SENSOR</h1>
+    </div>
+    <div class="conn" id="conn" data-state="offline" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="connText">offline · pilih sumber data</span>
+    </div>
+    <ul class="chips" id="chips" aria-label="Status sensor"></ul>
+    <div class="source-actions" id="sourceActions">
+      <button class="btn" id="btnSerial" type="button" data-icon="usb">Serial</button>
+      <button class="btn" id="btnDemo" type="button" data-icon="play">Demo</button>
+      <button class="btn" id="btnWs" type="button" data-icon="wifi">WebSocket</button>
+      <button class="btn ghost" id="btnStop" type="button" data-icon="square" hidden>Putus</button>
+    </div>
+  </header>
+
+  <main class="layout no-session" id="layout">
+    <section class="card live" aria-labelledby="liveTitle">
+      <div class="card-head">
+        <h2 class="kicker" id="liveTitle">ALAT SENSOR</h2>
+        <span class="meta" id="deviceId">—</span>
+      </div>
+      <div class="live-body">
+        <div class="rig" id="rig"></div>
+        <div class="readout">
+          <p class="weight"><span id="weightValue">—</span><span class="unit">kg</span></p>
+          <p class="weight-sub" id="weightSub">belum ada data</p>
+          <dl class="stats">
+            <div><dt>RAW</dt><dd id="statRaw">—</dd></div>
+            <div><dt>NOISE_PP</dt><dd id="statNoise">—</dd></div>
+            <div><dt>FAKTOR</dt><dd id="statFactor">—</dd></div>
+          </dl>
+          <p class="last-event" id="lastEvent">event terakhir · —</p>
+          <p class="pending" id="pendingLine" hidden></p>
+        </div>
+      </div>
+      <div class="demo-bar" id="demoBar" hidden>
+        <span class="kicker">DEMO</span>
+        <button class="btn sm" type="button" data-demo="add">+ Barang</button>
+        <button class="btn sm" type="button" data-demo="remove">− Barang</button>
+        <button class="btn sm" type="button" data-demo="unpaired">Tanpa Scan</button>
+        <button class="btn sm" type="button" data-demo="timeout">Scan Saja</button>
+        <button class="btn sm" type="button" data-demo="reboot">Restart</button>
+        <label class="check"><input type="checkbox" id="demoAuto" checked> otomatis</label>
+        <label class="field-inline" for="demoDrift">drift g/mnt
+          <input class="input sm" id="demoDrift" type="number" step="0.5" value="0" inputmode="decimal">
+        </label>
+      </div>
+    </section>
+
+    <section class="card charts" aria-labelledby="chartsTitle">
+      <div class="card-head">
+        <h2 class="kicker" id="chartsTitle">GRAFIK</h2>
+        <span class="meta chart-mode" id="chartMode" aria-live="polite">live</span>
+        <button class="btn sm" id="btnLive" type="button" data-icon="rotate-ccw" hidden>Live</button>
+        <div class="seg" id="chartWindows" role="group" aria-label="Jendela grafik live">
+          <button type="button" data-window="120000" aria-pressed="true">2 mnt</button>
+          <button type="button" data-window="300000" aria-pressed="false">5 mnt</button>
+          <button type="button" data-window="900000" aria-pressed="false">15 mnt</button>
+        </div>
+      </div>
+      <figure class="chart">
+        <figcaption class="kicker">BERAT (g)</figcaption>
+        <div class="chart-wrap">
+          <canvas id="chartWeight" role="img" aria-label="Grafik berat dalam gram terhadap waktu"></canvas>
+          <div class="chart-tip" id="tipWeight" hidden></div>
+        </div>
+      </figure>
+      <figure class="chart">
+        <figcaption class="kicker">RAW (counts)</figcaption>
+        <div class="chart-wrap">
+          <canvas id="chartRaw" role="img" aria-label="Grafik raw HX711 dalam counts terhadap waktu"></canvas>
+          <div class="chart-tip" id="tipRaw" hidden></div>
+        </div>
+      </figure>
+      <figure class="chart">
+        <figcaption class="kicker">NOISE_PP (g)</figcaption>
+        <div class="chart-wrap">
+          <canvas id="chartNoise" role="img" aria-label="Grafik noise puncak ke puncak dalam gram terhadap waktu"></canvas>
+          <div class="chart-tip" id="tipNoise" hidden></div>
+        </div>
+      </figure>
+    </section>
+
+    <aside class="card session" id="sessionPanel" aria-labelledby="sessionTitle" hidden>
+      <div class="card-head">
+        <h2 class="kicker" id="sessionTitle">SESI UJI</h2>
+        <span class="meta" id="sessionState">siap</span>
+      </div>
+      <form class="session-form" id="sessionForm" novalidate>
+        <div class="field">
+          <label class="kicker" for="sesName">NAMA</label>
+          <input class="input" id="sesName" maxlength="60" autocomplete="off" placeholder="drift pagi">
+        </div>
+        <div class="field">
+          <label class="kicker" for="sesType">JENIS</label>
+          <select class="input" id="sesType"></select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="kicker" for="sesRef" id="sesRefLabel">BEBAN ACUAN (g)</label>
+            <input class="input" id="sesRef" type="number" step="any" min="0" inputmode="decimal">
+          </div>
+          <div class="field">
+            <label class="kicker" for="sesDur">DURASI (mnt)</label>
+            <input class="input" id="sesDur" type="number" step="any" min="0" value="5" inputmode="decimal">
+          </div>
+        </div>
+        <div class="field">
+          <label class="kicker" for="sesFactor">FAKTOR (counts/g)</label>
+          <input class="input" id="sesFactor" type="number" step="any" inputmode="decimal">
+        </div>
+        <p class="form-msg" id="sesMsg" role="status" aria-live="polite"></p>
+        <div class="form-actions">
+          <button class="btn primary" id="sesStart" type="submit" data-icon="play">Mulai</button>
+          <button class="btn" id="sesStop" type="button" data-icon="square" disabled>Stop</button>
+        </div>
+      </form>
+      <p class="store-warn" id="storeWarn" role="alert" hidden></p>
+      <section class="summary" aria-labelledby="sumTitle">
+        <h3 class="kicker" id="sumTitle">RINGKASAN</h3>
+        <p class="summary-head" id="sumHead">belum ada sesi dipilih</p>
+        <dl class="summary-rows" id="sumRows"></dl>
+        <ul class="warnings" id="sumWarn" aria-label="Peringatan sesi"></ul>
+        <div class="summary-actions" id="sumActions" hidden>
+          <button class="btn sm" id="sesCsv" type="button" data-icon="download">Ekspor CSV</button>
+          <button class="btn sm" id="sesPng" type="button" data-icon="download">PNG</button>
+        </div>
+      </section>
+      <section class="saved" aria-labelledby="savedTitle">
+        <div class="saved-head">
+          <h3 class="kicker" id="savedTitle">TERSIMPAN</h3>
+          <button class="btn sm ghost" id="csvAll" type="button" data-icon="download">CSV Ringkasan</button>
+        </div>
+        <ul class="saved-list" id="savedList"></ul>
+      </section>
+    </aside>
+
+    <div class="bottom">
+      <section class="card log" aria-labelledby="logTitle">
+        <div class="card-head">
+          <h2 class="kicker" id="logTitle">LOG EVENT</h2>
+          <span class="meta" id="logCount">0 baris</span>
+        </div>
+        <ol class="log-list" id="logList" tabindex="0" aria-label="Log event, terbaru di atas"></ol>
+      </section>
+
+      <section class="card console" aria-labelledby="consoleTitle">
+        <div class="card-head">
+          <h2 class="kicker" id="consoleTitle">KONSOL</h2>
+          <label class="check"><input type="checkbox" id="hideSensor" checked> sembunyikan [SENSOR]</label>
+        </div>
+        <pre class="console-out" id="consoleOut" tabindex="0" aria-label="Keluaran serial"></pre>
+        <form class="cmd" id="cmdForm">
+          <span class="prompt" aria-hidden="true">$</span>
+          <label class="sr-only" for="cmdInput">Perintah ke ESP32</label>
+          <input class="input" id="cmdInput" autocomplete="off" spellcheck="false" placeholder="TARE · STATUS · CAL 174">
+          <button class="btn" type="submit">Kirim</button>
+        </form>
+        <div class="quick">
+          <button class="btn sm" type="button" data-cmd="TARE">Tare</button>
+          <button class="btn sm" type="button" data-cmd="STATUS">Status</button>
+          <button class="btn sm" type="button" data-cmd="PING">Ping</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog class="notice" id="noticeDialog" aria-labelledby="noticeTitle">
+    <h2 class="kicker" id="noticeTitle">PESAN</h2>
+    <p id="noticeText"></p>
+    <form method="dialog"><button class="btn">Tutup</button></form>
+  </dialog>
+</body>
+</html>

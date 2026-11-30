@@ -1,0 +1,15 @@
+{
+  "name": "smart-market-bridge",
+  "private": true,
+  "type": "module",
+  "description": "Jembatan Serial ESP32 -> WebSocket + server web dashboard untuk banyak layar",
+  "scripts": {
+    "start": "node bridge.mjs",
+    "demo": "node bridge.mjs --demo",
+    "list": "node bridge.mjs --list"
+  },
+  "dependencies": {
+    "serialport": "13.0.0",
+    "ws": "8.22.0"
+  }
+}

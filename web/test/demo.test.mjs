@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DemoFirmware } from '../js/sources/demo.js';
+import { LineSplitter, parseLine } from '../js/protocol.js';
+import { TrolleyStore } from '../js/cart.js';
+import { parseCatalog } from '../js/catalog.js';
+
+function mulberry32(seed) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const catalog = parseCatalog(JSON.parse(readFileSync(new URL('../catalog.json', import.meta.url))));
+const products = [...catalog].map(([uid, e]) => ({ uid, weight_g: e.weight_g }));
+
+function pipeline({ seed = 1, auto = true } = {}) {
+  const splitter = new LineSplitter();
+  const store = new TrolleyStore();
+  const kinds = {};
+  const events = {};
+  const invalid = [];
+  const notes = [];
+  const fw = new DemoFirmware({
+    products, rng: mulberry32(seed), auto, startMs: 0,
+    emit: (text) => {
+      for (const line of splitter.push(text)) {
+        const r = parseLine(line);
+        kinds[r.kind] = (kinds[r.kind] ?? 0) + 1;
+        if (r.kind === 'invalid') invalid.push(r);
+        if (r.kind === 'payload') {
+          events[r.payload.event] = (events[r.payload.event] ?? 0) + 1;
+          notes.push(...store.applyPayload(r.payload, fw?.now ?? 0));
+        } else if (r.kind === 'sensor') {
+          store.applySensor(r.sensor, fw?.now ?? 0);
+        } else if (r.kind === 'boot') {
+          notes.push(...store.markBoot());
+        }
+      }
+    },
+  });
+  const run = (untilMs) => {
+    for (let t = fw.now + 100; t <= untilMs; t += 100) fw.advance(t);
+  };
+  return { fw, store, kinds, events, invalid, notes, run };
+}
+
+for (const seed of [1, 2, 3, 42]) {
+  test(`demo seed ${seed}: 20 menit, keranjang web = keranjang simulator`, () => {
+    const p = pipeline({ seed });
+    p.run(20 * 60 * 1000);
+    assert.deepEqual(p.invalid, []);
+    assert.ok(p.events.ITEM_ADDED > 10, 'ada barang masuk');
+    assert.ok(p.events.ITEM_REMOVED > 3, 'ada barang keluar');
+    assert.ok(p.events.TELEMETRY >= 239);
+    assert.ok(p.kinds.sensor >= 1199);
+    const t = p.store.get('TROLLEY_SENSOR_01');
+    assert.deepEqual(new Set(t.items.keys()), new Set(p.fw.cart.keys()));
+    for (const [uid, g] of p.fw.cart) {
+      assert.ok(Math.abs(t.items.get(uid).weightG - g) < 3, `berat ${uid}`);
+    }
+    // Tidak ada anomali yang tidak disengaja oleh skenario.
+    const unexpected = p.notes.filter((n) =>
+      ['DUPLICATE_UID', 'REMOVED_UNKNOWN', 'REMOVED_MISMATCH', 'SEQ_GAP', 'REBOOT', 'DUPLICATE'].includes(n.code));
+    assert.deepEqual(unexpected, []);
+  });
+}
+
+test('demo: perintah TARE, PING, STATUS, CAL, dan RX', () => {
+  const p = pipeline({ auto: false });
+  p.run(3000);
+  p.fw.command('PING');
+  p.fw.command('RX GET_STATUS');
+  p.fw.command('TARE');
+  p.fw.command('CAL abc');
+  p.fw.command('CAL 174');
+  p.fw.command('RX CAL 174');   // CAL tidak boleh dari server.
+  assert.equal(p.events.PONG, 1);
+  assert.equal(p.events.STATUS, 1);
+  assert.equal(p.events.TARE_OK, 1);
+  assert.equal(p.events.CALIBRATION_OK, 1);
+});
+
+test('demo: scan saat belum stabil, busy, timeout, unpaired', () => {
+  const p = pipeline({ auto: false });
+  p.run(3000);
+  p.fw.scenarioUnpaired();
+  p.fw.scan('AA11');                  // belum stabil
+  p.run(6000);
+  assert.equal(p.events.WEIGHT_CHANGED_UNPAIRED, 1);
+  assert.equal(p.events.RFID_SCAN_UNVERIFIED, 1);
+  p.fw.scan('AA11');
+  p.fw.scan('BB22');
+  assert.equal(p.events.RFID_BUSY, 1);
+  p.run(17000);
+  assert.equal(p.events.TAG_TIMEOUT, 1);
+  assert.equal(p.store.get('TROLLEY_SENSOR_01').pending, null);
+});
+
+// Keluaran 5 menit dengan produk tetap (bukan catalog.json, supaya edit katalog tidak
+// mengubah hash). Hash dicatat 26 November 2026 sesudah opsi drift ditambahkan; pada hari
+// yang sama hash berbasis catalog.json terbukti sama sebelum dan sesudah perubahan itu.
+const FIXED_PRODUCTS = [{ uid: 'AA000001', weight_g: 250 }, { uid: 'AA000002', weight_g: 174 }, { uid: 'AA000003', weight_g: 600 }];
+const GOLDEN_SHA256 = 'b29a9659121bc84f3a1c24932c314b8ca4409d194b2ba3123e34cc85504269f9';
+
+function demoOutput(extra = {}) {
+  let out = '';
+  const fw = new DemoFirmware({
+    products: FIXED_PRODUCTS, rng: mulberry32(1), auto: true, startMs: 0,
+    emit: (t) => { out += t; }, ...extra,
+  });
+  for (let t = 100; t <= 5 * 60 * 1000; t += 100) fw.advance(t);
+  return out;
+}
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+
+test('demo: tanpa drift, keluaran sama dengan simulator sebelum opsi drift', () => {
+  assert.equal(sha256(demoOutput()), GOLDEN_SHA256);
+  assert.equal(sha256(demoOutput({ driftGPerMin: 0 })), GOLDEN_SHA256);
+});
+
+test('demo: drift menggeser raw, auto-zero menahan berat kosong dekat 0', () => {
+  const splitter = new LineSplitter();
+  const sensors = [];
+  const fw = new DemoFirmware({
+    products: FIXED_PRODUCTS, rng: mulberry32(7), auto: false, startMs: 0, driftGPerMin: 6,
+    emit: (text) => {
+      for (const line of splitter.push(text)) {
+        const r = parseLine(line);
+        if (r.kind === 'sensor') sensors.push(r.sensor);
+      }
+    },
+  });
+  for (let t = 100; t <= 5 * 60 * 1000; t += 100) fw.advance(t);
+  const first = sensors[2];          // log [SENSOR] tiap detik, jadi ini t = 3 dtk
+  const last = sensors.at(-1);       // t = 300 dtk
+  // 6 g/menit x (300 - 3) dtk / 60 = 29,7 g; raw = RAW_EMPTY + gram x (-483,69).
+  assert.ok(Math.abs((last.raw - first.raw) / -483.69 - 29.7) < 0.5, `raw ${first.raw} -> ${last.raw}`);
+  for (const s of sensors.slice(2)) assert.ok(Math.abs(s.weightG) <= 2, `berat ${s.weightG}`);
+});
+
+test('demo: reboot terdeteksi oleh store', () => {
+  const p = pipeline({ auto: false });
+  p.run(6000);
+  p.fw.scenarioAdd(products[1]);
+  p.run(12000);
+  p.fw.command('DEMO_REBOOT');
+  p.run(18000);
+  const t = p.store.get('TROLLEY_SENSOR_01');
+  assert.ok(p.notes.some((n) => n.code === 'REBOOT'));
+  assert.equal(t.items.size, 1);
+  assert.equal(t.status.tared, false);
+  assert.equal(t.status.weightG, null);
+});

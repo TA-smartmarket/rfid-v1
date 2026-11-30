@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Troli Smart Market</title>
+  <meta name="description" content="Isi troli 3D, grafik berat/raw/noise, dan sesi uji dari ESP32 sensor (RC522 + HX711) dalam satu halaman.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f4f7fa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18'/%3E%3Cpath d='M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25'/%3E%3Ccircle cx='18' cy='20' r='2'/%3E%3Ccircle cx='8' cy='20' r='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/monolith/fonts.css">
+  <link rel="stylesheet" href="vendor/monolith/colors.css">
+  <link rel="stylesheet" href="vendor/monolith/typography.css">
+  <link rel="stylesheet" href="vendor/monolith/spacing.css">
+  <link rel="stylesheet" href="vendor/monolith/effects.css">
+  <link rel="stylesheet" href="vendor/monolith/base.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" data-icon="shopping-cart" aria-hidden="true"></span>
+      <div>
+        <span class="kicker">SMART MARKET</span>
+        <h1 class="brand-title">DASHBOARD TROLI</h1>
+      </div>
+    </div>
+    <div class="conn" id="conn" data-state="disconnected" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="conn-text" id="connText">offline · pilih sumber data</span>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="btnSerial" type="button" data-icon="usb"><span>Serial</span></button>
+      <button class="btn" id="btnDemo" type="button" data-icon="play"><span>Demo</span></button>
+      <button class="btn" id="btnWs" type="button" data-icon="wifi" title="Sambung ke bridge atau ESP utama lewat WebSocket"><span>WebSocket</span></button>
+      <button class="btn ghost hidden" id="btnStop" type="button" data-icon="square"><span>Putus</span></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage-wrap" aria-label="Tampilan troli">
+      <div class="stage" id="stage">
+        <div class="overlay" id="overlay"></div>
+        <div class="stage-empty" id="stageEmpty">
+          <h2>TROLI KOSONG</h2>
+          <p>hubungkan esp32 lewat usb, atau coba demo tanpa hardware</p>
+        </div>
+        <div class="toasts" id="toasts" aria-live="polite"></div>
+        <div class="stage-tools" role="toolbar" aria-label="Kontrol tampilan">
+          <button class="tool" id="toolReset" type="button" title="Reset kamera" aria-label="Reset kamera" data-icon="rotate-ccw"></button>
+          <button class="tool" id="toolRotate" type="button" aria-pressed="false" title="Putar otomatis" aria-label="Putar otomatis" data-icon="refresh-cw"></button>
+          <button class="tool" id="toolLabels" type="button" aria-pressed="true" title="Tampilkan label" aria-label="Tampilkan label" data-icon="message-square-text"></button>
+          <button class="tool" id="toolFull" type="button" title="Layar penuh" aria-label="Layar penuh" data-icon="maximize"></button>
+        </div>
+        <div class="demo-tools hidden" id="demoTools" role="toolbar" aria-label="Kontrol demo">
+          <span class="kicker demo-badge">DEMO</span>
+          <button class="btn sm" data-demo="add" type="button">+ Barang</button>
+          <button class="btn sm" data-demo="remove" type="button">− Barang</button>
+          <button class="btn sm" data-demo="unpaired" type="button">Tanpa Scan</button>
+          <button class="btn sm" data-demo="timeout" type="button">Scan Saja</button>
+          <button class="btn sm" data-demo="reboot" type="button">Restart ESP</button>
+          <label class="check"><input type="checkbox" id="demoAuto" checked> otomatis</label>
+          <label class="check" title="Geser titik nol simulator untuk mencoba sesi drift">drift
+            <input class="input sm" id="demoDrift" type="number" step="0.5" value="0" inputmode="decimal" aria-label="Drift simulator dalam gram per menit"> g/mnt</label>
+        </div>
+      </div>
+
+      <section class="card chart-card" aria-labelledby="chartsTitle">
+        <div class="chart-head">
+          <h2 class="kicker" id="chartsTitle">GRAFIK SENSOR</h2>
+          <span class="chart-mode" id="chartMode" aria-live="polite">live</span>
+          <button class="btn sm" id="btnLive" type="button" data-icon="rotate-ccw" hidden>Live</button>
+          <div class="seg" id="chartWindows" role="group" aria-label="Rentang waktu grafik">
+            <button type="button" data-window="60000" aria-pressed="false">1 mnt</button>
+            <button type="button" data-window="120000" aria-pressed="true">2 mnt</button>
+            <button type="button" data-window="300000" aria-pressed="false">5 mnt</button>
+            <button type="button" data-window="900000" aria-pressed="false">15 mnt</button>
+          </div>
+          <div class="chart-key" aria-hidden="true">
+            <span><i class="glyph ok">+</i>masuk</span>
+            <span><i class="glyph warn">−</i>keluar</span>
+            <span><i class="glyph danger">!</i>tanpa scan</span>
+            <span><i class="glyph info">T</i>tare</span>
+          </div>
+        </div>
+        <div class="sensor-charts">
+          <figure class="chart chart-weight">
+            <figcaption class="kicker">BERAT (g)</figcaption>
+            <div class="chart-body">
+              <canvas id="chartWeight" role="img" aria-label="Grafik berat dalam gram terhadap waktu. Rincian event ada di tab Log."></canvas>
+              <div class="chart-tip" id="tipWeight" hidden></div>
+            </div>
+          </figure>
+          <figure class="chart">
+            <figcaption class="kicker"><span>RAW (counts)</span><span class="cap-value" id="liveRaw">—</span></figcaption>
+            <div class="chart-body">
+              <canvas id="chartRaw" role="img" aria-label="Grafik raw HX711 dalam counts terhadap waktu"></canvas>
+              <div class="chart-tip" id="tipRaw" hidden></div>
+            </div>
+          </figure>
+          <figure class="chart">
+            <figcaption class="kicker"><span>NOISE_PP (g)</span><span class="cap-value" id="liveNoise">—</span></figcaption>
+            <div class="chart-body">
+              <canvas id="chartNoise" role="img" aria-label="Grafik noise puncak ke puncak dalam gram terhadap waktu"></canvas>
+              <div class="chart-tip" id="tipNoise" hidden></div>
+            </div>
+          </figure>
+        </div>
+      </section>
+    </section>
+
+    <aside class="side" aria-label="Informasi troli">
+      <section class="card trolley-card" aria-label="Troli aktif">
+        <div class="trolley-head">
+          <div>
+            <div class="label">ID TROLI</div>
+            <div class="trolley-id" id="trolleyId">—</div>
+          </div>
+          <select id="trolleySelect" class="input sm hidden" aria-label="Pilih troli"></select>
+        </div>
+        <div class="live">
+          <div class="label">BERAT TERUKUR</div>
+          <div class="live-value" id="liveWeight">—</div>
+          <div class="live-sub" id="liveSub">menunggu data</div>
+        </div>
+        <ul class="chips" id="chips" aria-label="Status sensor"></ul>
+        <div class="summary">
+          <div><div class="label">BARANG</div><div class="sum-value" id="sumCount">0</div></div>
+          <div><div class="label">TOTAL HARGA</div><div class="sum-value" id="sumPrice">Rp 0</div></div>
+          <div><div class="label">BERAT BARANG</div><div class="sum-value" id="sumWeight">0.000 kg</div></div>
+        </div>
+        <div class="discrepancy hidden" id="discrepancy" role="alert"></div>
+        <div class="pending hidden" id="pendingBox" role="status" aria-live="polite"></div>
+      </section>
+
+      <section class="card list-card" aria-labelledby="itemsTitle">
+        <div class="card-head">
+          <h2 class="kicker" id="itemsTitle">ISI TROLI</h2>
+          <div class="head-actions">
+            <button class="link" id="btnCheckout" type="button">Checkout</button>
+            <button class="link" id="btnClear" type="button">Kosongkan</button>
+          </div>
+        </div>
+        <ol class="items" id="items"></ol>
+        <p class="items-empty" id="itemsEmpty">belum ada barang · scan tag, lalu masukkan barang</p>
+      </section>
+
+      <section class="card tabs-card">
+        <div class="tabs" role="tablist" aria-label="Panel tambahan">
+          <button role="tab" id="tabLog" aria-controls="panelLog" aria-selected="true" type="button">Log<span class="badge hidden" id="logBadge"></span></button>
+          <button role="tab" id="tabConsole" aria-controls="panelConsole" aria-selected="false" type="button" tabindex="-1">Konsol</button>
+          <button role="tab" id="tabSession" aria-controls="panelSession" aria-selected="false" type="button" tabindex="-1">Sesi Uji</button>
+          <button role="tab" id="tabCatalog" aria-controls="panelCatalog" aria-selected="false" type="button" tabindex="-1">Katalog</button>
+        </div>
+        <div class="tab-panel" id="panelLog" role="tabpanel" aria-labelledby="tabLog">
+          <div class="console-tools">
+            <span id="eventCount">0 payload tercatat</span>
+            <button class="link" id="btnExportCsv" type="button">Ekspor CSV</button>
+          </div>
+          <ol class="log" id="log" tabindex="0" aria-label="Log event, terbaru di atas"></ol>
+        </div>
+        <div class="tab-panel" id="panelConsole" role="tabpanel" aria-labelledby="tabConsole" hidden>
+          <div class="console-tools">
+            <label class="check"><input type="checkbox" id="consoleHideSensor" checked> sembunyikan [SENSOR]</label>
+            <label class="check"><input type="checkbox" id="consoleHideJson"> sembunyikan json</label>
+            <button class="link" id="consoleClear" type="button">Bersihkan</button>
+          </div>
+          <pre class="console" id="console" tabindex="0" aria-label="Keluaran serial mentah"></pre>
+          <form class="cmd" id="cmdForm" autocomplete="off">
+            <span class="prompt" aria-hidden="true">$</span>
+            <input class="input" id="cmdInput" list="cmdList" placeholder="TARE · STATUS · CAL 174" aria-label="Perintah ke ESP32" spellcheck="false">
+            <datalist id="cmdList">
+              <option value="TARE"><option value="STATUS"><option value="HELP"><option value="CAL 174">
+              <option value="RX PING"><option value="RX GET_STATUS"><option value="RX TARE">
+            </datalist>
+            <button class="btn" type="submit">Kirim</button>
+          </form>
+          <div class="quick">
+            <button class="btn sm" data-cmd="TARE" type="button">Tare</button>
+            <button class="btn sm" data-cmd="STATUS" type="button">Status</button>
+            <button class="btn sm" data-cmd="RX PING" type="button">Ping</button>
+            <button class="btn sm" data-cmd="HELP" type="button">Help</button>
+          </div>
+        </div>
+        <div class="tab-panel session-tab" id="panelSession" role="tabpanel" aria-labelledby="tabSession" hidden>
+          <div class="ses-head">
+            <p class="hint">rekam data sensor untuk tabel hasil uji · drift, akurasi beban, atau noise</p>
+            <span class="ses-state" id="sessionState">siap</span>
+          </div>
+          <form class="session-form" id="sessionForm" novalidate>
+            <div class="field">
+              <label class="label" for="sesName">NAMA</label>
+              <input class="input" id="sesName" maxlength="60" autocomplete="off" placeholder="drift pagi">
+            </div>
+            <div class="field">
+              <label class="label" for="sesType">JENIS</label>
+              <select class="input" id="sesType"></select>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label class="label" for="sesRef" id="sesRefLabel">BEBAN ACUAN (g)</label>
+                <input class="input" id="sesRef" type="number" step="any" min="0" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label class="label" for="sesDur">DURASI (mnt)</label>
+                <input class="input" id="sesDur" type="number" step="any" min="0" value="5" inputmode="decimal">
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="sesFactor">FAKTOR (counts/g)</label>
+              <input class="input" id="sesFactor" type="number" step="any" inputmode="decimal">
+            </div>
+            <p class="form-msg" id="sesMsg" role="status" aria-live="polite"></p>
+            <div class="form-actions">
+              <button class="btn primary" id="sesStart" type="submit" data-icon="play">Mulai</button>
+              <button class="btn" id="sesStop" type="button" data-icon="square" disabled>Stop</button>
+            </div>
+          </form>
+          <p class="store-warn" id="storeWarn" role="alert" hidden></p>
+          <section class="ses-summary" aria-labelledby="sumTitle">
+            <h3 class="label" id="sumTitle">RINGKASAN</h3>
+            <p class="ses-summary-head" id="sumHead">belum ada sesi dipilih</p>
+            <dl class="ses-rows" id="sumRows"></dl>
+            <ul class="ses-warnings" id="sumWarn" aria-label="Peringatan sesi"></ul>
+            <div class="ses-actions" id="sumActions" hidden>
+              <button class="btn sm" id="sesCsv" type="button" data-icon="download">Ekspor CSV</button>
+              <button class="btn sm" id="sesPng" type="button" data-icon="download">PNG</button>
+            </div>
+          </section>
+          <section class="ses-saved" aria-labelledby="savedTitle">
+            <div class="ses-saved-head">
+              <h3 class="label" id="savedTitle">TERSIMPAN</h3>
+              <button class="btn sm ghost" id="csvAll" type="button" data-icon="download">CSV Ringkasan</button>
+            </div>
+            <ul class="saved-list" id="savedList"></ul>
+          </section>
+        </div>
+        <div class="tab-panel" id="panelCatalog" role="tabpanel" aria-labelledby="tabCatalog" hidden>
+          <p class="hint">katalog dari <code>catalog.json</code> + tambahan lokal di browser ini · klik uid tak dikenal di daftar untuk mendaftarkannya</p>
+          <div class="catalog-tools">
+            <button class="btn sm" id="btnAddProduct" type="button">Tambah Produk</button>
+            <button class="btn sm" id="btnExport" type="button" data-icon="download">Ekspor catalog.json</button>
+            <label class="btn sm file">Impor<input type="file" id="importFile" accept="application/json,.json"></label>
+          </div>
+          <table class="catalog">
+            <thead><tr><th scope="col">UID</th><th scope="col">PRODUK</th><th scope="col" class="num">NOMINAL</th><th scope="col" class="num">HARGA</th></tr></thead>
+            <tbody id="catalogBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card settings">
+        <details>
+          <summary class="kicker">PENGATURAN</summary>
+          <label class="check"><input type="checkbox" id="optAvoidReset" checked> cegah reset esp32 saat menyambung (dtr/rts off)</label>
+          <label class="check"><input type="checkbox" id="optSound"> bunyi saat barang masuk/keluar</label>
+          <label class="check"><input type="checkbox" id="optCompact"> label ringkas</label>
+          <label class="field"><span class="label">URL WEBSOCKET</span><input class="input" id="optWsUrl" value="ws://localhost:8787/ws" spellcheck="false"></label>
+        </details>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="productDialog" aria-labelledby="productDialogTitle">
+    <form method="dialog" id="productForm">
+      <h2 id="productDialogTitle">DAFTARKAN PRODUK</h2>
+      <label class="field"><span class="label">UID TAG</span><input class="input" name="uid" required pattern="[0-9A-Fa-f:\s]{2,40}" spellcheck="false"></label>
+      <label class="field"><span class="label">NAMA PRODUK</span><input class="input" name="name" required maxlength="60"></label>
+      <div class="row">
+        <label class="field"><span class="label">HARGA (Rp)</span><input class="input" name="price" type="number" min="0" step="100" inputmode="numeric"></label>
+        <label class="field"><span class="label">BERAT NOMINAL (g)</span><input class="input" name="weight_g" type="number" min="0" step="1" inputmode="numeric"></label>
+      </div>
+      <p class="hint" id="productHint"></p>
+      <div class="dialog-actions">
+        <button class="btn ghost danger hidden" value="delete" id="productDelete" type="submit">Hapus Lokal</button>
+        <span class="spacer"></span>
+        <button class="btn ghost" value="cancel" type="submit" formnovalidate>Batal</button>
+        <button class="btn primary" value="save" type="submit">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="receiptDialog" class="receipt-dialog" aria-labelledby="receiptTitle">
+    <div class="receipt" id="receipt"></div>
+    <div class="dialog-actions no-print">
+      <span class="spacer"></span>
+      <button class="btn ghost" id="receiptClose" type="button">Tutup</button>
+      <button class="btn primary" id="receiptPrint" type="button">Cetak</button>
+    </div>
+  </dialog>
+
+  <dialog id="noticeDialog" aria-labelledby="noticeTitle">
+    <form method="dialog">
+      <h2 id="noticeTitle">TIDAK BISA MEMULAI</h2>
+      <p id="noticeText"></p>
+      <div class="dialog-actions"><span class="spacer"></span><button class="btn primary" value="ok">OK</button></div>
+    </form>
+  </dialog>
+
+  <noscript><p class="noscript">Halaman ini membutuhkan JavaScript.</p></noscript>
+</body>
+</html>

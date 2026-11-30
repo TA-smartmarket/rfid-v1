@@ -1,0 +1,35 @@
+/* Pengganti fonts.css Monolith: font disajikan dari web/vendor/fonts/ agar monitor
+   jalan tanpa internet. Hanya subset latin dan bobot yang dipakai monitor.html.
+   Asal file dan versi paket: SOURCE.md. Lisensi: ../fonts/OFL.txt. */
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("../fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("../fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Martian Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("../fonts/martian-mono-latin-700-normal.woff2") format("woff2");
+}

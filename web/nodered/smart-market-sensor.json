@@ -1,0 +1,792 @@
+[
+  {
+    "id": "fcd28197e7aa449c",
+    "type": "tab",
+    "label": "Smart Market · Sensor",
+    "disabled": false,
+    "info": "Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.\n\nJalankan di laptop yang tercolok ESP32:\n    cd web/tools/bridge\n    node bridge.mjs --port COM5 --nodered https://nodered.103-155-224-184.sslip.io\n\nDashboard: /dashboard/sensor\nEndpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).\nState disimpan di context flow (memori), hilang bila Node-RED restart.",
+    "env": []
+  },
+  {
+    "id": "edae3631e0b6c1a6",
+    "type": "comment",
+    "z": "fcd28197e7aa449c",
+    "name": "Data dari bridge.mjs --nodered (lihat info tab)",
+    "info": "Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.\n\nJalankan di laptop yang tercolok ESP32:\n    cd web/tools/bridge\n    node bridge.mjs --port COM5 --nodered https://nodered.103-155-224-184.sslip.io\n\nDashboard: /dashboard/sensor\nEndpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).\nState disimpan di context flow (memori), hilang bila Node-RED restart.",
+    "x": 230,
+    "y": 20,
+    "wires": []
+  },
+  {
+    "id": "45cb61c65bdcfe97",
+    "type": "http in",
+    "z": "fcd28197e7aa449c",
+    "name": "POST /smart-market/sensor",
+    "url": "/smart-market/sensor",
+    "method": "post",
+    "upload": false,
+    "skipBodyParsing": false,
+    "swaggerDoc": "",
+    "x": 170,
+    "y": 120,
+    "wires": [
+      [
+        "d0ee9acfd64d60b7",
+        "e42df9f5031f353a"
+      ]
+    ]
+  },
+  {
+    "id": "d0ee9acfd64d60b7",
+    "type": "change",
+    "z": "fcd28197e7aa449c",
+    "name": "balas ok",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "ok",
+        "tot": "str"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 380,
+    "y": 60,
+    "wires": [
+      [
+        "0b69f660e239e168"
+      ]
+    ]
+  },
+  {
+    "id": "0b69f660e239e168",
+    "type": "http response",
+    "z": "fcd28197e7aa449c",
+    "name": "",
+    "statusCode": "200",
+    "headers": {},
+    "x": 540,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "e42df9f5031f353a",
+    "type": "function",
+    "z": "fcd28197e7aa449c",
+    "name": "Olah data sensor",
+    "func": "// Masukan dari bridge.mjs --nodered: { source, items: [...] }.\n// Format item: lihat web/tools/bridge/nodered.mjs di repo sensor.\nconst body = msg.payload;\nif (!body || !Array.isArray(body.items)) return null;\n\nconst TZ = 'Asia/Jakarta';\nconst jam = (ms) => new Date(ms).toLocaleTimeString('id-ID', { timeZone: TZ, hour12: false });\nconst kg = (g) => (typeof g === 'number' ? (g / 1000).toFixed(3) + ' kg' : '—');\nconst rp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');\nconst QUIET = ['TELEMETRY', 'STATUS', 'PONG'];\nconst RESULT = ['ITEM_ADDED', 'ITEM_REMOVED', 'TAG_TIMEOUT', 'RFID_SCAN_UNVERIFIED'];\n\nconst st = flow.get('state') || { log: [], cart: [], catalog: {}, sensor: null, status: null, rfid: null, source: null };\nconst chart = [];\nlet logChanged = false;\nlet cartChanged = false;\n\nconst source = String(body.source || 'tidak diketahui').slice(0, 40);\nif (st.source !== source) {\n    // Sumber berganti (mis. demo -> alat asli): data lama tidak dicampur.\n    st.log = []; st.cart = []; st.sensor = null; st.status = null; st.rfid = null;\n    chart.push({ payload: [] });\n    logChanged = cartChanged = true;\n}\nst.source = source;\n\nfunction addLog(ts, event, p) {\n    const uid = p && p.uid;\n    const prod = uid && st.catalog[uid];\n    st.log.unshift({\n        Jam: jam(ts),\n        Event: event,\n        UID: uid || '—',\n        Produk: uid ? (prod ? prod.name : 'tidak dikenal') : '—',\n        Delta: p ? kg(p.delta_g) : '—',\n        Total: p ? kg(p.weight_g) : '—',\n    });\n    if (st.log.length > 50) st.log.length = 50;\n    logChanged = true;\n}\n\nfor (const it of body.items.slice(0, 500)) {\n    if (!it || typeof it !== 'object') continue;\n    const ts = Number.isFinite(it.ts) ? it.ts : Date.now();\n    if (it.kind === 'sensor' && it.sensor) {\n        st.sensor = it.sensor;\n        if (typeof it.sensor.weightG === 'number') {\n            chart.push({ topic: 'berat', payload: { x: ts, y: it.sensor.weightG / 1000 } });\n        }\n    } else if (it.kind === 'payload' && it.data && typeof it.data.event === 'string') {\n        const p = it.data;\n        st.status = { device: p.device_id, calibrated: p.calibrated, tared: p.tared, hx: p.hx711_online, seq: p.seq };\n        if (!QUIET.includes(p.event)) addLog(ts, p.event, p);\n        if (p.event === 'RFID_SCAN') st.rfid = { pending: true, uid: p.uid, ts };\n        else if (RESULT.includes(p.event)) st.rfid = { pending: false, event: p.event, uid: p.uid, ts };\n        if (p.event === 'ITEM_ADDED' && p.uid) {\n            st.cart.push({ uid: p.uid, deltaG: p.delta_g, ts });\n            cartChanged = true;\n        } else if (p.event === 'ITEM_REMOVED' && p.uid) {\n            const i = st.cart.findIndex((c) => c.uid === p.uid);\n            if (i >= 0) { st.cart.splice(i, 1); cartChanged = true; }\n        }\n    } else if (it.kind === 'boot') {\n        addLog(ts, 'ESP32 RESTART (perlu TARE)', null);\n    } else if (it.kind === 'catalog' && it.data && typeof it.data === 'object') {\n        st.catalog = it.data;\n        cartChanged = true;\n    }\n}\n\nflow.set('state', st);\nflow.set('lastSeen', Date.now());\n\nconst s = st.sensor;\nconst stat = st.status;\nlet rfidText = '—';\nif (s && s.scanPending && st.rfid && st.rfid.pending) rfidText = 'menunggu barang · ' + st.rfid.uid;\nelse if (st.rfid && !st.rfid.pending) rfidText = st.rfid.event + (st.rfid.uid ? ' · ' + st.rfid.uid : '') + ' · ' + jam(st.rfid.ts);\n\nconst out = new Array(13).fill(null);\nout[0] = { payload: s && typeof s.weightG === 'number' ? kg(s.weightG) : 'belum valid' };\nout[1] = { payload: s ? (s.stable ? 'ya' : 'tidak') : '—' };\nout[2] = { payload: s ? kg(s.noiseG) : '—' };\nout[3] = { payload: s && s.raw != null ? String(s.raw) : '—' };\nout[4] = chart.length ? chart : null;\nout[5] = { payload: source === 'demo' ? 'DEMO (simulator, bukan alat)' : source };\nout[6] = { payload: stat ? stat.device + ' · seq ' + stat.seq : '—' };\nout[7] = { payload: stat ? 'kalibrasi ' + (stat.calibrated ? 'ya' : 'BELUM') + ' · TARE ' + (stat.tared ? 'ya' : 'BELUM') : '—' };\nout[8] = { payload: stat ? (stat.hx ? 'online' : 'OFFLINE') : '—' };\nout[9] = { payload: rfidText };\nif (logChanged) out[10] = { payload: st.log };\nif (cartChanged) {\n    let totalG = 0;\n    let totalRp = 0;\n    let unknownPrice = 0;\n    const rows = st.cart.map((c, i) => {\n        const prod = st.catalog[c.uid];\n        const price = prod && typeof prod.price === 'number' ? prod.price : null;\n        if (typeof c.deltaG === 'number') totalG += c.deltaG;\n        if (price === null) unknownPrice++; else totalRp += price;\n        return {\n            No: i + 1,\n            Produk: prod ? prod.name : 'tidak dikenal',\n            UID: c.uid,\n            Berat: kg(c.deltaG),\n            Harga: price === null ? '—' : rp(price),\n            Masuk: jam(c.ts),\n        };\n    });\n    out[11] = { payload: rows };\n    out[12] = { payload: rows.length + ' barang · ' + kg(totalG) + ' · ' + rp(totalRp) + (unknownPrice ? ' (' + unknownPrice + ' tanpa harga)' : '') };\n}\nreturn out;",
+    "outputs": 13,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "outputLabels": [
+      "berat",
+      "stabil",
+      "noise",
+      "raw",
+      "grafik",
+      "sumber",
+      "perangkat",
+      "kalibrasi",
+      "hx711",
+      "rfid",
+      "log",
+      "troli",
+      "total"
+    ],
+    "x": 420,
+    "y": 300,
+    "wires": [
+      [
+        "31779e63588287fe"
+      ],
+      [
+        "96268d2d56effc2f"
+      ],
+      [
+        "d1624e4a0b5a786a"
+      ],
+      [
+        "83e2785da4897658"
+      ],
+      [
+        "6f65ee41d427b8fc"
+      ],
+      [
+        "275f49e3c72d05c0"
+      ],
+      [
+        "fdcfc388a5416611"
+      ],
+      [
+        "afe7bde7e947501e"
+      ],
+      [
+        "d70dee76b93b0a8b"
+      ],
+      [
+        "538cfecd3f4ff40c"
+      ],
+      [
+        "5db6480b44e9390c"
+      ],
+      [
+        "b927db17c39f5d42"
+      ],
+      [
+        "14431c1e9f2f3398"
+      ]
+    ]
+  },
+  {
+    "id": "31779e63588287fe",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "6d0025fac3bc5be3",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Berat",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": true,
+    "font": "Helvetica",
+    "fontSize": 28,
+    "color": "#111111",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "96268d2d56effc2f",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "6d0025fac3bc5be3",
+    "order": 2,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Stabil",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "d1624e4a0b5a786a",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "6d0025fac3bc5be3",
+    "order": 3,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Noise p-p",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "83e2785da4897658",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "6d0025fac3bc5be3",
+    "order": 4,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Raw HX711",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "6f65ee41d427b8fc",
+    "type": "ui-chart",
+    "z": "fcd28197e7aa449c",
+    "group": "891efdcd2e863db8",
+    "name": "",
+    "label": "Berat (kg)",
+    "order": 1,
+    "chartType": "line",
+    "category": "topic",
+    "categoryType": "msg",
+    "xAxisLabel": "",
+    "xAxisProperty": "x",
+    "xAxisPropertyType": "property",
+    "xAxisType": "time",
+    "xAxisFormat": "",
+    "xAxisFormatType": "auto",
+    "xmin": "",
+    "xmax": "",
+    "yAxisLabel": "kg",
+    "yAxisProperty": "y",
+    "yAxisPropertyType": "property",
+    "ymin": "",
+    "ymax": "",
+    "bins": 10,
+    "action": "append",
+    "stackSeries": false,
+    "pointShape": "circle",
+    "pointRadius": 2,
+    "showLegend": false,
+    "removeOlder": 5,
+    "removeOlderUnit": "60",
+    "removeOlderPoints": "600",
+    "colors": [
+      "#0d74ce",
+      "#d62728",
+      "#ff7f0e",
+      "#2ca02c",
+      "#a347e1",
+      "#d62728",
+      "#ff9896",
+      "#9467bd",
+      "#c5b0d5"
+    ],
+    "textColor": [
+      "#666666"
+    ],
+    "textColorDefault": true,
+    "gridColor": [
+      "#e5e5e5"
+    ],
+    "gridColorDefault": true,
+    "width": "12",
+    "height": "6",
+    "className": "",
+    "interpolation": "linear",
+    "x": 760,
+    "y": 220,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "275f49e3c72d05c0",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "f2f85b4767e2262f",
+    "order": 2,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Sumber data",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "fdcfc388a5416611",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "f2f85b4767e2262f",
+    "order": 3,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Perangkat",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 300,
+    "wires": []
+  },
+  {
+    "id": "afe7bde7e947501e",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "f2f85b4767e2262f",
+    "order": 4,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Kalibrasi",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 340,
+    "wires": []
+  },
+  {
+    "id": "d70dee76b93b0a8b",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "f2f85b4767e2262f",
+    "order": 5,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "HX711",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 380,
+    "wires": []
+  },
+  {
+    "id": "538cfecd3f4ff40c",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "f2f85b4767e2262f",
+    "order": 6,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "RFID",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 420,
+    "wires": []
+  },
+  {
+    "id": "5db6480b44e9390c",
+    "type": "ui-table",
+    "z": "fcd28197e7aa449c",
+    "group": "6b6ab9ac94810492",
+    "name": "",
+    "label": "",
+    "order": 2,
+    "width": 0,
+    "height": 0,
+    "maxrows": 10,
+    "passthru": false,
+    "autocols": true,
+    "showSearch": false,
+    "deselect": true,
+    "selectionType": "none",
+    "columns": [],
+    "mobileBreakpoint": "sm",
+    "mobileBreakpointType": "defaults",
+    "action": "replace",
+    "className": "",
+    "x": 760,
+    "y": 460,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "b927db17c39f5d42",
+    "type": "ui-table",
+    "z": "fcd28197e7aa449c",
+    "group": "0b8227e9f5f18df1",
+    "name": "",
+    "label": "",
+    "order": 2,
+    "width": 0,
+    "height": 0,
+    "maxrows": 0,
+    "passthru": false,
+    "autocols": true,
+    "showSearch": false,
+    "deselect": true,
+    "selectionType": "none",
+    "columns": [],
+    "mobileBreakpoint": "sm",
+    "mobileBreakpointType": "defaults",
+    "action": "replace",
+    "className": "",
+    "x": 760,
+    "y": 500,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "14431c1e9f2f3398",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "0b8227e9f5f18df1",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Total",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 540,
+    "wires": []
+  },
+  {
+    "id": "adadfdce199023a6",
+    "type": "inject",
+    "z": "fcd28197e7aa449c",
+    "name": "tiap 2 dtk",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "2",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "1",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 170,
+    "y": 600,
+    "wires": [
+      [
+        "170a61baab3e7dd4"
+      ]
+    ]
+  },
+  {
+    "id": "170a61baab3e7dd4",
+    "type": "function",
+    "z": "fcd28197e7aa449c",
+    "name": "Cek data masuk",
+    "func": "// Menandai bila bridge berhenti mengirim data.\nconst seen = flow.get('lastSeen');\nif (!seen) return { payload: 'belum ada data · jalankan bridge --nodered' };\nconst age = Math.round((Date.now() - seen) / 1000);\nconst jam = new Date(seen).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false });\nreturn { payload: age <= 5 ? 'online · data ' + age + ' dtk lalu' : 'TIDAK ADA DATA sejak ' + jam };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 600,
+    "wires": [
+      [
+        "1d871e0c3004b858"
+      ]
+    ]
+  },
+  {
+    "id": "1d871e0c3004b858",
+    "type": "ui-text",
+    "z": "fcd28197e7aa449c",
+    "group": "f2f85b4767e2262f",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Bridge",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "Helvetica",
+    "fontSize": 16,
+    "color": "#717171",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 760,
+    "y": 600,
+    "wires": []
+  },
+  {
+    "id": "22f1fe2fc7f3c3d6",
+    "type": "ui-button",
+    "z": "fcd28197e7aa449c",
+    "group": "0b8227e9f5f18df1",
+    "name": "",
+    "label": "Reset troli & log",
+    "order": 3,
+    "width": 0,
+    "height": 0,
+    "emulateClick": false,
+    "tooltip": "Hanya mengosongkan tampilan Node-RED",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "broom",
+    "iconPosition": "left",
+    "payload": "",
+    "payloadType": "str",
+    "topic": "reset",
+    "topicType": "str",
+    "buttonColor": "",
+    "textColor": "",
+    "iconColor": "",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "pointerdownPayload": "",
+    "pointerdownPayloadType": "str",
+    "enablePointerup": false,
+    "pointerupPayload": "",
+    "pointerupPayloadType": "str",
+    "x": 170,
+    "y": 680,
+    "wires": [
+      [
+        "eb24100fee756c7f"
+      ]
+    ]
+  },
+  {
+    "id": "eb24100fee756c7f",
+    "type": "function",
+    "z": "fcd28197e7aa449c",
+    "name": "Reset tampilan",
+    "func": "// Tombol \"Reset troli & log\": hanya tampilan Node-RED, tidak mengirim perintah ke ESP32.\nconst st = flow.get('state');\nif (st) {\n    st.log = [];\n    st.cart = [];\n    flow.set('state', st);\n}\nreturn [{ payload: [] }, { payload: [] }, { payload: '0 barang · 0.000 kg · Rp 0' }, { payload: [] }];",
+    "outputs": 4,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "outputLabels": [
+      "log",
+      "troli",
+      "total",
+      "grafik"
+    ],
+    "x": 400,
+    "y": 680,
+    "wires": [
+      [
+        "5db6480b44e9390c"
+      ],
+      [
+        "b927db17c39f5d42"
+      ],
+      [
+        "14431c1e9f2f3398"
+      ],
+      [
+        "6f65ee41d427b8fc"
+      ]
+    ]
+  },
+  {
+    "id": "79ab3f82e1f11549",
+    "type": "ui-base",
+    "name": "Smart Market",
+    "path": "/dashboard",
+    "appIcon": "",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+      "ui-notification",
+      "ui-control"
+    ],
+    "showPathInSidebar": false,
+    "headerContent": "page",
+    "navigationStyle": "default",
+    "titleBarStyle": "default",
+    "showReconnectNotification": true,
+    "notificationDisplayTime": 1,
+    "showDisconnectNotification": true,
+    "allowInstall": false
+  },
+  {
+    "id": "3c8854affab9423f",
+    "type": "ui-theme",
+    "name": "Smart Market",
+    "colors": {
+      "surface": "#ffffff",
+      "primary": "#0d74ce",
+      "bgPage": "#f4f5f7",
+      "groupBg": "#ffffff",
+      "groupOutline": "#d9d9e0"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "6px",
+      "widgetGap": "12px"
+    }
+  },
+  {
+    "id": "c3233d1b0cf4ea0a",
+    "type": "ui-page",
+    "name": "Sensor Troli",
+    "ui": "79ab3f82e1f11549",
+    "path": "/sensor",
+    "icon": "scale-balance",
+    "layout": "grid",
+    "theme": "3c8854affab9423f",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": "0",
+        "cols": "3"
+      },
+      {
+        "name": "Tablet",
+        "px": "576",
+        "cols": "6"
+      },
+      {
+        "name": "Small Desktop",
+        "px": "768",
+        "cols": "9"
+      },
+      {
+        "name": "Desktop",
+        "px": "1024",
+        "cols": "12"
+      }
+    ],
+    "order": 1,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "6d0025fac3bc5be3",
+    "type": "ui-group",
+    "name": "Berat live",
+    "page": "c3233d1b0cf4ea0a",
+    "width": "6",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "f2f85b4767e2262f",
+    "type": "ui-group",
+    "name": "Status sensor",
+    "page": "c3233d1b0cf4ea0a",
+    "width": "6",
+    "height": "1",
+    "order": 2,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "0b8227e9f5f18df1",
+    "type": "ui-group",
+    "name": "Isi troli",
+    "page": "c3233d1b0cf4ea0a",
+    "width": "12",
+    "height": "1",
+    "order": 3,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "891efdcd2e863db8",
+    "type": "ui-group",
+    "name": "Grafik berat · 5 menit terakhir",
+    "page": "c3233d1b0cf4ea0a",
+    "width": "12",
+    "height": "1",
+    "order": 4,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "6b6ab9ac94810492",
+    "type": "ui-group",
+    "name": "Log event (50 terakhir)",
+    "page": "c3233d1b0cf4ea0a",
+    "width": "12",
+    "height": "1",
+    "order": 5,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  }
+]

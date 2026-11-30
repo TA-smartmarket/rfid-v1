@@ -1,0 +1,91 @@
+/* ============================================================
+   MONOLITH — BASE: light resets + element defaults.
+   Kept minimal. Components style themselves; this just sets
+   the stage (dark canvas, mono everywhere, sane defaults).
+   ============================================================ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg-app);
+  color: var(--text-body);
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  line-height: var(--lh-normal);
+  font-weight: var(--fw-regular);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "calt" 1, "liga" 1;
+}
+
+::selection {
+  background: rgba(var(--c-accent-rgb), 0.22);
+  color: var(--text-strong);
+}
+
+/* Headings default to the display face, uppercase-friendly */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display);
+  color: var(--text-strong);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--lh-tight);
+  margin: 0;
+}
+
+a {
+  color: var(--text-strong);
+  text-decoration: none;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+a:hover { color: var(--accent); text-decoration: underline; }
+
+code, kbd, pre, samp { font-family: var(--font-code); }
+
+/* Custom scrollbar — thin, on-brand */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-3) transparent;
+}
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: var(--c-line-2);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: var(--radius-full);
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--c-line-4); }
+
+/* Focus-visible baseline for keyboard users */
+:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+  border-radius: var(--radius-sm);
+}
+
+/* ---- Small, sanctioned utility helpers --------------------
+   (Use sparingly; components are the primary surface.) ------ */
+.mono-kicker {
+  font-family: var(--font-mono);
+  font-size: var(--type-kicker-size);
+  font-weight: var(--type-kicker-weight);
+  letter-spacing: var(--type-kicker-tracking);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.mono-display {
+  font-family: var(--font-display);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-tight);
+}
+.surface-grid {
+  background-color: var(--bg-app);
+  background-image: var(--grid-dot);
+  background-size: var(--grid-dot-size);
+}

@@ -1,0 +1,10 @@
+{
+  "name": "smart-market-trolley-web",
+  "private": true,
+  "type": "module",
+  "description": "Dashboard 3D realtime troli Smart Market (tanpa build step)",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "start": "node tools/serve.mjs"
+  }
+}

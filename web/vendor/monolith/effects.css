@@ -1,0 +1,68 @@
+/* ============================================================
+   MONOLITH — EFFECTS: elevation, focus, motion, textures
+   Dark UI: elevation is mostly BORDER + faint inner light,
+   not big drop shadows. The only "glow" is the focus signal.
+   ============================================================ */
+
+:root {
+  /* --- Shadows (subtle in dark UI) ------------------------ */
+  --shadow-none: none;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-xl: 0 28px 70px rgba(0, 0, 0, 0.65);
+
+  /* Top inner hairline — the "screen light" catch on panels */
+  --inner-top: inset 0 1px 0 rgba(255, 255, 255, 0.04); /* @kind shadow */
+  --inner-line: inset 0 0 0 1px var(--border-default);
+
+  /* --- Focus & glow -------------------------------------- */
+  --focus-width: 2px; /* @kind spacing */
+  --ring-focus: 0 0 0 var(--focus-width) rgba(var(--c-accent-rgb), 0.55);
+  --ring-focus-soft: 0 0 0 1px rgba(var(--c-accent-rgb), 0.4),
+                     0 0 14px rgba(var(--c-accent-rgb), 0.18);
+  --glow-accent: 0 0 18px rgba(var(--c-accent-rgb), 0.22);
+
+  /* --- Motion -------------------------------------------- */
+  --dur-instant: 60ms; /* @kind other */
+  --dur-fast: 120ms;   /* @kind other */
+  --dur-base: 180ms;   /* @kind other */
+  --dur-slow: 280ms;   /* @kind other */
+  /* Crisp, mechanical easing — minimal overshoot. */
+  --ease-out: cubic-bezier(0.2, 0.6, 0.2, 1);   /* @kind other */
+  --ease-in-out: cubic-bezier(0.5, 0, 0.2, 1);  /* @kind other */
+  --ease-snap: cubic-bezier(0.3, 0.9, 0.1, 1);  /* @kind other */
+
+  /* --- Signature textures (background images) ------------ */
+  /* Fine dot-grid — the "graph paper" terminal backdrop */
+  --grid-dot: radial-gradient(rgba(255,255,255,0.035) 1px, transparent 1px); /* @kind other */
+  --grid-dot-size: 22px 22px;
+  /* CRT-ish horizontal scanline overlay (use sparingly, low alpha) */
+  --scanlines: repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,0.018) 0px,
+      rgba(255,255,255,0.018) 1px,
+      transparent 1px,
+      transparent 3px); /* @kind other */
+  /* Top-edge vignette/protection gradient for full-bleed panels */
+  --veil-top: linear-gradient(to bottom, rgba(6,8,11,0.9), transparent 120px); /* @kind other */
+  --veil-bottom: linear-gradient(to top, rgba(6,8,11,0.95), transparent 160px); /* @kind other */
+
+  /* --- Z-index scale ------------------------------------- */
+  --z-base: 0;        /* @kind other */
+  --z-raised: 10;     /* @kind other */
+  --z-sticky: 100;    /* @kind other */
+  --z-overlay: 1000;  /* @kind other */
+  --z-modal: 1100;    /* @kind other */
+  --z-toast: 1200;    /* @kind other */
+  --z-tooltip: 1300;  /* @kind other */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 0ms; /* @kind other */
+    --dur-fast: 0ms; /* @kind other */
+    --dur-base: 0ms; /* @kind other */
+    --dur-slow: 0ms; /* @kind other */
+  }
+}
