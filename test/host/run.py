@@ -12,7 +12,7 @@ if not compiler:
 scenarios = ["startup", "restart", "rfid_offline", "transactions", "unpaired",
              "busy_timeout", "timeout_recovery", "commands", "kg_noise",
              "saturation", "storage_failure", "wraparound", "indicators", "indicators_wrap",
-             "buzzer_failure"]
+             "buzzer_failure", "glitch", "drift"]
 with tempfile.TemporaryDirectory(prefix="rfid-tests-") as temporary:
     build = Path(temporary)
     for name in ["Arduino.h", "SPI.h", "MFRC522.h", "HX711.h", "Preferences.h"]:

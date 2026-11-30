@@ -14,8 +14,8 @@ constexpr uint8_t RFID_RST = 18;
 constexpr uint8_t RFID_SCK = 22;
 constexpr uint8_t RFID_MISO = 19;
 constexpr uint8_t RFID_MOSI = 21;
-constexpr uint8_t HX_DOUT = 4;
-constexpr uint8_t HX_SCK = 15;
+constexpr uint8_t HX_DOUT = 15;
+constexpr uint8_t HX_SCK = 4;
 constexpr uint8_t LED_PIN = 25;
 constexpr uint8_t BUZZER_PIN = 26;
 constexpr uint8_t BUZZER_CHANNEL = 0;
@@ -33,6 +33,10 @@ constexpr uint32_t RFID_POLL_MS = 50;
 constexpr uint32_t RFID_COOLDOWN_MS = 1200;
 constexpr uint32_t LOG_INTERVAL_MS = 1000;
 constexpr uint32_t TX_INTERVAL_MS = 5000;
+constexpr uint8_t SATURATION_CONFIRM = 3;     // Sampel jenuh berturut-turut sebelum dianggap nyata.
+constexpr float DRIFT_TRACK_G_PER_S = 1.0f;   // Laju maksimum koreksi drift; barang masuk jauh lebih cepat.
+constexpr float AUTO_ZERO_BAND_G = 10.0f;     // Auto-zero hanya saat platform praktis kosong.
+constexpr uint32_t DRIFT_TRACK_MAX_DT_MS = 100;
 
 MFRC522 rfid(RFID_SS, RFID_RST);
 HX711 scale;
@@ -52,6 +56,11 @@ bool tared = false;
 bool hxOnline = false;
 bool hxFaultReported = false;
 bool hxSaturated = false;
+uint8_t hxRecoveryCount = 0;
+uint8_t hxSaturationStreak = 0;
+long rawHistory[3] = {};  // Median-3 membuang glitch satu sampel.
+uint8_t rawHistoryCount = 0;
+uint8_t rawHistoryIndex = 0;
 bool rfidOnline = false;
 bool preferencesReady = false;
 bool stable = false;
@@ -64,6 +73,7 @@ uint32_t lastRfidPollMs = 0;
 uint32_t lastUidMs = 0;
 uint32_t lastLogMs = 0;
 uint32_t lastTxMs = 0;
+uint32_t lastDriftTrackMs = 0;
 uint32_t sequenceNumber = 0;
 char lastUid[21] = {};
 
@@ -114,6 +124,16 @@ void resetWindow() {
   baselineValid = false;
 }
 
+long median3(long a, long b, long c) {
+  if (a > b) {
+    const long t = a;
+    a = b;
+    b = t;
+  }
+  if (b > c) b = c;
+  return a > b ? a : b;
+}
+
 // Boundary TX. Fungsi ini HANYA mencetak: tidak mengirim ke ESP lain.
 void sendToServerPlaceholder(const char *event, const char *uid,
                              bool hasDelta, float deltaG) {
@@ -150,6 +170,7 @@ void serviceHx711() {
       hxOnline = false;
       tared = false;  // Data sesudah putus sensor perlu nol ulang.
       resetWindow();
+      rawHistoryCount = 0;
       sendToServerPlaceholder("HX711_TIMEOUT", pending.active ? pending.uid : nullptr);
       pending.active = false;
       Serial.println("[HX711] Tidak ada sampel baru. Cek kabel; "
@@ -165,18 +186,35 @@ void serviceHx711() {
   hxOnline = true;
   hxFaultReported = false;
   if (raw <= -8388608L || raw >= 8388607L) {
+    // Satu-dua sampel jenuh biasanya glitch baca; buang tanpa membatalkan TARE.
+    if (hxSaturationStreak < SATURATION_CONFIRM) ++hxSaturationStreak;
+    if (hxSaturationStreak < SATURATION_CONFIRM) return;
     tared = false;
     resetWindow();
+    rawHistoryCount = 0;
+    hxRecoveryCount = 0;
     if (!hxSaturated) {
       sendToServerPlaceholder("HX711_SATURATION", pending.active ? pending.uid : nullptr);
-      Serial.println("[HX711] SATURASI. Cek wiring/beban; setelah pulih, TARE ulang.");
+      Serial.printf("[HX711] SATURASI (raw=%ld). Cek wiring A+/A-/E+/E-/GND dan beban; "
+                    "setelah pulih, TARE ulang.\n", raw);
     }
     hxSaturated = true;
     pending.active = false;
     return;
   }
-  hxSaturated = false;
-  rawWindow[writeIndex] = raw;
+  if (hxSaturated) {
+    // Sinyal yang loncat-loncat jangan dianggap pulih dari satu sampel saja.
+    if (++hxRecoveryCount < WINDOW_SIZE) return;
+    hxSaturated = false;
+    Serial.println("[HX711] Pulih dari saturasi. Kosongkan platform lalu TARE.");
+  }
+  hxSaturationStreak = 0;
+
+  rawHistory[rawHistoryIndex] = raw;
+  rawHistoryIndex = (rawHistoryIndex + 1) % 3;
+  if (rawHistoryCount < 3) ++rawHistoryCount;
+  if (rawHistoryCount < 3) return;
+  rawWindow[writeIndex] = median3(rawHistory[0], rawHistory[1], rawHistory[2]);
   writeIndex = (writeIndex + 1) % WINDOW_SIZE;
   if (sampleCount < WINDOW_SIZE) ++sampleCount;
 
@@ -208,6 +246,26 @@ void serviceHx711() {
   }
 }
 
+// Dipanggil hanya saat stabil, tanpa scan pending, dan selisih di bawah ambang.
+// Laju koreksi dibatasi sehingga hanya drift lambat yang terserap.
+void trackDrift() {
+  const uint32_t now = millis();
+  uint32_t elapsedMs = static_cast<uint32_t>(now - lastDriftTrackMs);
+  lastDriftTrackMs = now;
+  if (elapsedMs > DRIFT_TRACK_MAX_DT_MS) elapsedMs = DRIFT_TRACK_MAX_DT_MS;
+  const float maxStep = DRIFT_TRACK_G_PER_S * elapsedMs / 1000.0f;
+
+  baselineG += fminf(fmaxf(weightG - baselineG, -maxStep), maxStep);
+
+  // Auto-zero: geser offset TARE; baseline ikut agar delta tidak berubah.
+  if (fabs(weightG) <= AUTO_ZERO_BAND_G && fabs(baselineG) <= AUTO_ZERO_BAND_G) {
+    const float zeroStep = fminf(fmaxf(weightG, -maxStep), maxStep);
+    rawOffset += static_cast<double>(zeroStep) * scaleFactor;
+    weightG -= zeroStep;
+    baselineG -= zeroStep;
+  }
+}
+
 void serviceWeightEvents() {
   if (pending.active &&
       static_cast<uint32_t>(millis() - pending.scannedAtMs) >= TAG_TIMEOUT_MS) {
@@ -225,7 +283,10 @@ void serviceWeightEvents() {
 
   const float reference = pending.active ? pending.referenceG : baselineG;
   const float delta = weightG - reference;
-  if (fabs(delta) < CHANGE_THRESHOLD_G) return;
+  if (fabs(delta) < CHANGE_THRESHOLD_G) {
+    if (!pending.active) trackDrift();
+    return;
+  }
 
   if (pending.active) {
     if (delta > 0) {
