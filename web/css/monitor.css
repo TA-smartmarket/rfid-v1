@@ -314,7 +314,7 @@ select.input { appearance: none; padding-right: var(--space-8); background-image
   box-shadow: var(--shadow-lg);
 }
 .notice::backdrop { background: var(--surface-overlay); }
-.notice p { margin: var(--space-5) 0 var(--space-6); line-height: var(--lh-normal); }
+.notice p { margin: var(--space-5) 0 var(--space-6); line-height: var(--lh-normal); white-space: pre-line; }
 
 /* ---------- Layar sempit ---------- */
 @media (max-width: 899px) {

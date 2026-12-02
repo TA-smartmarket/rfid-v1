@@ -516,6 +516,7 @@ dialog {
 dialog::backdrop { background: var(--surface-overlay); }
 dialog h2 { margin-bottom: var(--space-3); font-size: var(--text-md); letter-spacing: var(--tracking-wide); }
 dialog p { line-height: var(--lh-normal); }
+#noticeText { white-space: pre-line; }   /* pesan error bisa berisi beberapa baris */
 dialog .field { margin-top: var(--space-5); }
 dialog .row { display: flex; gap: var(--space-5); }
 dialog .row .field { flex: 1; }

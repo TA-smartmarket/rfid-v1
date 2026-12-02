@@ -37,7 +37,10 @@ export class SerialSource {
       await this.port.open({ baudRate: this.baudRate, bufferSize: 16384 });
     } catch (err) {
       this.port = null;
-      throw new Error(`Port tidak bisa dibuka (${err.message}). Tutup Serial Monitor PlatformIO/Arduino dulu.`);
+      // Port COM hanya bisa dibuka satu aplikasi. Dua pemegang yang paling sering: bridge dan Serial Monitor.
+      throw new Error(`Port tidak bisa dibuka (${err.message.replace(/\.$/, '')}). Biasanya port sedang dipakai aplikasi lain:\n` +
+        '· bridge.mjs masih berjalan → jangan pakai tombol Serial; buka http://localhost:8787/?ws=auto atau klik WebSocket\n' +
+        '· Serial Monitor PlatformIO/Arduino masih terbuka → tutup, lalu coba lagi');
     }
     if (this.avoidReset) {
       // Rangkaian auto-reset DevKit menarik EN ke LOW saat RTS=1 dan DTR=0.
