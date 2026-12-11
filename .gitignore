@@ -5,3 +5,8 @@
 .vscode/ipch
 web/tools/bridge/node_modules
 web/node_modules
+
+# Konteks pribadi Claude Code: jangan pernah masuk repo publik.
+CLAUDE.local.md
+CLAUDE.smart-market-konteks.*.md
+.claude/settings.local.json
