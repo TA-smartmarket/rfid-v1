@@ -13,6 +13,7 @@ void samples(long raw, int n = 25) {
     scale.readings.push_back(raw);
     serviceIndicators(); // Urutan sama dengan loop().
     serviceHx711();
+    serviceCalWizard();
     serviceWeightEvents();
   }
 }
@@ -46,6 +47,21 @@ int eventCount(const char *name) {
   return count;
 }
 bool printed(const char *text) { return Serial.output.find(text) != std::string::npos; }
+// Event a dicetak sebelum event b.
+bool eventBefore(const char *a, const char *b) {
+  const size_t at = Serial.output.find(std::string("\"event\":\"") + a + "\"");
+  const size_t bt = Serial.output.find(std::string("\"event\":\"") + b + "\"");
+  return at != std::string::npos && bt != std::string::npos && at < bt;
+}
+// Wizard C sampai langkah 3: platform kosong di emptyRaw, beban acuan di loadedRaw.
+void wizardToMassStep(long emptyRaw, long loadedRaw) {
+  command("C");
+  assert(cal.step == CAL_EMPTY);
+  samples(emptyRaw);
+  assert(cal.step == CAL_LOAD);
+  samples(loadedRaw);
+  assert(cal.step == CAL_MASS);
+}
 bool ledHigh() { return pinLevels[LED_PIN] == HIGH; }
 bool buzzing() { return toneFrequency != 0; }
 struct Trace { std::vector<uint32_t> buzzer, led; };
@@ -166,6 +182,25 @@ int main(int argc, char **argv) {
     assert(printed("Chip MFRC522 v2.0") && rfidOnline);
     command("RX RFID"); // Inisialisasi ulang hanya dari Serial Monitor lokal.
     assert(printed("Perintah tidak dikenal"));
+  } else if (scenario == "cal_wizard_uncalibrated") {
+    // Tanpa faktor lama: kriteria diam memakai CAL_RAW_QUIET_COUNTS.
+    assert(!calibrated);
+    samples(200000);
+    command("c");
+    assert(event("CAL_STARTED") && cal.step == CAL_EMPTY);
+    for (int i = 0; i < 20; ++i) samples(i % 2 ? 200000 : 204000, 1); // Rentang 4.000 > 2.500.
+    assert(!event("CAL_ZERO_OK"));
+    samples(200000);
+    assert(event("CAL_ZERO_OK") && fabs(cal.zeroRaw - 200000) < 1);
+    samples(220000); // Perubahan 20.000 < CAL_LOAD_MIN_COUNTS: belum dianggap beban acuan.
+    assert(!event("CAL_LOAD_OK"));
+    samples(200000 + 207 * 480); // Faktor positif 480 counts/g.
+    assert(event("CAL_LOAD_OK") && cal.step == CAL_MASS);
+    command("207");
+    assert(event("CALIBRATION_OK") && calibrated && tared && fabs(scaleFactor - 480) < 0.01);
+    assert(preferences.stored == scaleFactor);
+    samples(200000 + 207 * 480);
+    assert(weightAvailable() && fabs(weightG - 207) < 0.5);
   } else {
     calibrate();
     Serial.output.clear();
@@ -321,9 +356,15 @@ int main(int argc, char **argv) {
       for (const char *fault : {"HX711_TIMEOUT", "HX711_SATURATION", "RFID_OFFLINE"}) {
         expectPattern(fault, {1000});
       }
-      for (const char *quiet : {"RFID_SCAN", "TARE_OK", "CALIBRATION_OK", "TELEMETRY", "STATUS", "PONG"}) {
+      for (const char *quiet : {"RFID_SCAN", "TARE_OK", "TELEMETRY", "STATUS", "PONG"}) {
         expectPattern(quiet, {});
       }
+      // Wizard kalibrasi.
+      expectPattern("CAL_STARTED", {150});
+      expectPattern("CAL_ZERO_OK", {50});
+      expectPattern("CAL_LOAD_OK", {50, 50});
+      expectPattern("CALIBRATION_OK", {500});
+      expectPattern("CAL_ABORTED", {60, 60, 60});
       playPattern(PATTERN_READY);
       assert(runIndicators(500).buzzer == std::vector<uint32_t>{50});
       // Prioritas lebih rendah diabaikan; alarm tetap berjalan (pulsa pertama diukur dari +100 ms).
@@ -379,9 +420,6 @@ int main(int argc, char **argv) {
       assert(TARE_BUTTON_PIN == 25 && pinModes[TARE_BUTTON_PIN] == INPUT_PULLUP);
       holdButton(false, 500);
       assert(!buttonPressed); // Pull-up: dilepas terbaca HIGH.
-      holdButton(true, 1500); // Tekan pendek tidak memicu TARE.
-      holdButton(false, 100);
-      assert(!event("TARE_OK") && !printed("[TOMBOL]"));
       for (int i = 0; i < 40; ++i) { // Pantulan 5 ms diabaikan.
         pinDrivenLow[TARE_BUTTON_PIN] = i % 2 == 0;
         nowMs += 5;
@@ -389,33 +427,226 @@ int main(int argc, char **argv) {
       }
       holdButton(false, 100);
       assert(!buttonPressed && !event("TARE_OK"));
-      holdButton(true, 1990);
-      assert(buttonPressed && !event("TARE_OK"));
-      holdButton(true, 30); // Tepat 2 detik sejak tombol ditekan, selagi masih ditahan.
-      assert(eventCount("TARE_OK") == 1 && printed("[TOMBOL] Tekan lama: TARE."));
-      holdButton(true, 10000); // Tetap ditahan: tidak mengulang TARE.
-      assert(eventCount("TARE_OK") == 1);
+      holdButton(true, 20); // Lebih pendek dari debounce: tidak terdaftar.
       holdButton(false, 100);
+      assert(!event("TARE_OK"));
+      // Klik pendek: TARE saat dilepas, bukan saat ditekan.
+      holdButton(true, 300);
+      assert(buttonPressed && !event("TARE_OK"));
+      holdButton(false, 100);
+      assert(eventCount("TARE_OK") == 1 && printed("[TOMBOL] Klik pendek: TARE."));
       samples(200000);
       assert(weightAvailable() && stable && baselineValid);
+      holdButton(true, 1900); // Hampir 2 detik tetap klik pendek.
+      holdButton(false, 100);
+      assert(eventCount("TARE_OK") == 2 && !event("CAL_STARTED"));
+      samples(200000);
       // Ditolak saat scan menunggu: pola peringatan, tanpa TARE_OK.
       scan(1);
       assert(pending.active);
       toneCalls = 0;
-      holdButton(true, 2100);
-      assert(printed("[TARE DITOLAK]") && eventCount("TARE_OK") == 1);
-      assert(activePattern == &PATTERN_WARNING && toneCalls == 1);
+      holdButton(true, 200);
       holdButton(false, 100);
+      assert(printed("[TARE DITOLAK]") && eventCount("TARE_OK") == 2);
+      assert(activePattern == &PATTERN_WARNING && toneCalls == 1);
       // Perintah TARE lewat Serial tetap berfungsi.
       pending.active = false;
       command("TARE");
-      assert(eventCount("TARE_OK") == 2);
+      assert(eventCount("TARE_OK") == 3);
       samples(200000);
       // Penekanan yang melewati batas uint32 millis().
-      nowMs = std::numeric_limits<uint32_t>::max() - 1000;
+      nowMs = std::numeric_limits<uint32_t>::max() - 100;
       holdButton(false, 100);
+      holdButton(true, 300);
+      holdButton(false, 100);
+      assert(eventCount("TARE_OK") == 4);
+    } else if (scenario == "cal_button") {
+      holdButton(true, 1990);
+      assert(!event("CAL_STARTED"));
+      holdButton(true, 30); // Tepat 2 detik, selagi masih ditahan.
+      assert(event("CAL_STARTED") && printed("[TOMBOL] Tahan 2 detik") && cal.step == CAL_EMPTY);
+      holdButton(true, 5000); // Tetap ditahan: tidak mengulang.
+      holdButton(false, 100); // Dilepas setelah tahan: tanpa TARE.
+      assert(eventCount("CAL_STARTED") == 1 && !event("TARE_OK"));
+      // Selama wizard, klik dan tahan diabaikan.
+      holdButton(true, 200);
+      holdButton(false, 100);
+      holdButton(true, 2500);
+      holdButton(false, 100);
+      assert(eventCount("CAL_STARTED") == 1 && !event("TARE_OK") && cal.step == CAL_EMPTY);
+      samples(200000);
+      samples(144320);
+      command("174");
+      assert(event("CALIBRATION_OK") && cal.step == CAL_IDLE);
+      samples(200000);
+      // Tombol ditekan saat wizard berjalan lalu wizard batal: dilepas tanpa TARE.
+      command("C");
+      holdButton(true, 500);
+      command("X");
+      holdButton(false, 100);
+      assert(event("CAL_ABORTED") && !event("TARE_OK"));
+      // Tahan ditolak (scan menunggu): pola peringatan, tanpa event wizard baru.
+      samples(200000);
+      scan(1);
+      toneCalls = 0;
       holdButton(true, 2100);
-      assert(eventCount("TARE_OK") == 3);
+      holdButton(false, 100);
+      assert(eventCount("CAL_STARTED") == 2 && printed("[CAL DITOLAK]"));
+      assert(activePattern == &PATTERN_WARNING && toneCalls == 1);
+    } else if (scenario == "command_aliases") {
+      command("h");
+      assert(printed("H bantuan") && printed("C kalibrasi") && !printed("CAL 174") && !printed("iPhone"));
+      command("s");
+      command("Status");
+      command("get_status");
+      command("rx s");
+      command("Rx Ping");
+      assert(eventCount("STATUS") == 4 && event("PONG"));
+      command("t");
+      samples(200000);
+      command("tare");
+      samples(200000);
+      command("rx t");
+      samples(200000);
+      command("RX   TARE");
+      samples(200000);
+      assert(eventCount("TARE_OK") == 4);
+      const unsigned inits = rfid.initCalls;
+      command("r");
+      assert(rfid.initCalls == inits + 1);
+      Serial.output.clear();
+      for (const char *remoteOnlyRejected : {"rx r", "rx h", "rx c", "rx x", "rx 174", "rx cal 174"}) {
+        command(remoteOnlyRejected);
+      }
+      assert(!event("CAL_STARTED") && !event("CALIBRATION_OK") && rfid.initCalls == inits + 1);
+      Serial.output.clear();
+      command("207");
+      assert(printed("Perintah tidak dikenal"));
+      command("x");
+      assert(printed("Tidak ada wizard") && !event("CAL_ABORTED"));
+      Serial.output.clear();
+      command("cal abc");
+      assert(printed("[CAL DITOLAK]") && printed("Ketik C") && !printed("CAL 174"));
+    } else if (scenario == "cal_wizard") {
+      toneCalls = 0;
+      command("C");
+      assert(event("CAL_STARTED") && cal.step == CAL_EMPTY && !tared && !weightAvailable());
+      assert(activePattern == &PATTERN_CAL_START);
+      samples(210000); // Titik nol bergeser sejak TARE terakhir.
+      assert(event("CAL_ZERO_OK") && fabs(cal.zeroRaw - 210000) < 1);
+      samples(210000 - 500 * 300); // Beban acuan 500 g, faktor sebenarnya -300 counts/g.
+      assert(event("CAL_LOAD_OK") && cal.step == CAL_MASS);
+      assert(!event("WEIGHT_CHANGED_UNPAIRED") && !event("ITEM_ADDED")); // Tanpa event berat.
+      servicePeriodicOutput();
+      assert(printed("berat=belum valid"));
+      command("500");
+      assert(event("CALIBRATION_OK") && cal.step == CAL_IDLE && fabs(scaleFactor + 300) < 0.01);
+      assert(preferences.stored == scaleFactor && tared && fabs(rawOffset - 210000) < 1);
+      assert(printed("[CAL OK] Faktor=-300.000000"));
+      assert(eventBefore("CAL_STARTED", "CAL_ZERO_OK") && eventBefore("CAL_ZERO_OK", "CAL_LOAD_OK"));
+      assert(eventBefore("CAL_LOAD_OK", "CALIBRATION_OK"));
+      assert(activePattern == &PATTERN_CAL_OK);
+      samples(210000 - 500 * 300);
+      assert(weightAvailable() && fabs(weightG - 500) < 0.5); // Tanpa TARE ulang.
+      samples(210000); // Beban acuan diangkat: tanpa alarm.
+      assert(fabs(weightG) < 0.5 && !event("WEIGHT_CHANGED_UNPAIRED") && !calLoadOnPlatform);
+      samples(210000 - 100 * 300); // Perubahan berikutnya kembali dilaporkan.
+      assert(event("WEIGHT_CHANGED_UNPAIRED"));
+      Serial.output.clear();
+      scan(1); // Transaksi normal setelah kalibrasi.
+      samples(210000);
+      assert(event("ITEM_REMOVED"));
+    } else if (scenario == "cal_wizard_abort") {
+      const double offsetBefore = rawOffset;
+      // X di langkah 2: offset dan TARE pulih, faktor tetap.
+      command("C");
+      samples(200000);
+      assert(event("CAL_ZERO_OK"));
+      command("x");
+      assert(cal.step == CAL_IDLE && eventCount("CAL_ABORTED") == 1 && printed("[CAL] Dibatalkan:"));
+      assert(tared && rawOffset == offsetBefore && scaleFactor == -320 && activePattern == &PATTERN_WARNING);
+      samples(200000);
+      assert(weightAvailable() && stable && baselineValid);
+      // X dengan beban acuan masih di platform: mengangkatnya tidak memicu alarm.
+      wizardToMassStep(200000, 144320);
+      command("X");
+      samples(144320);
+      samples(200000);
+      assert(eventCount("CAL_ABORTED") == 2 && !event("WEIGHT_CHANGED_UNPAIRED"));
+      // Timeout 60 detik di langkah beban dan di langkah massa.
+      command("C");
+      samples(200000);
+      samples(200000, 600);
+      assert(eventCount("CAL_ABORTED") == 3 && printed("60 detik") && tared && cal.step == CAL_IDLE);
+      wizardToMassStep(200000, 144320);
+      samples(144320, 601);
+      assert(eventCount("CAL_ABORTED") == 4 && scaleFactor == -320);
+      samples(200000);
+      // Faktor hasil hitung tidak valid: beban sedikit bergetar, massa terlalu besar.
+      command("C");
+      samples(200000);
+      for (int i = 0; i < 30; ++i) samples(i % 2 ? 144320 : 144330, 1);
+      assert(cal.step == CAL_MASS);
+      command("100000");
+      assert(eventCount("CAL_ABORTED") == 5 && printed("faktor hasil hitung tidak valid") && scaleFactor == -320);
+      samples(200000);
+      // HX711 putus selama wizard: batal tanpa memulihkan TARE.
+      Serial.output.clear();
+      command("C");
+      nowMs += HX_TIMEOUT_MS + 1;
+      serviceHx711();
+      assert(event("HX711_TIMEOUT") && eventCount("CAL_ABORTED") == 1 && !tared && cal.step == CAL_IDLE);
+      assert(eventBefore("HX711_TIMEOUT", "CAL_ABORTED"));
+      samples(200000);
+      command("T");
+      samples(200000);
+      // HX711 saturasi selama wizard.
+      command("C");
+      samples(8388607, 3);
+      assert(event("HX711_SATURATION") && eventCount("CAL_ABORTED") == 2 && !tared && scaleFactor == -320);
+    } else if (scenario == "cal_wizard_guards") {
+      // Syarat mulai: tanpa scan menunggu dan jendela penuh.
+      scan(1);
+      toneCalls = 0;
+      command("C");
+      assert(printed("[CAL DITOLAK]") && !event("CAL_STARTED") && activePattern == &PATTERN_WARNING);
+      pending.active = false;
+      command("T");
+      command("C"); // Jendela dikosongkan oleh TARE.
+      assert(!event("CAL_STARTED"));
+      samples(200000);
+      // Selama wizard: perintah yang mengubah nol ditolak, status tetap dilayani.
+      command("C");
+      Serial.output.clear();
+      for (const char *blocked : {"T", "tare", "RX T", "CAL 207", "c"}) command(blocked);
+      assert(!event("CAL_STARTED") && !event("TARE_OK") && !event("CALIBRATION_OK"));
+      assert(printed("Wizard berjalan"));
+      command("s");
+      command("rx ping");
+      assert(event("STATUS") && event("PONG"));
+      command("500"); // Langkah 1: belum waktunya massa.
+      assert(printed("Massa baru diminta pada langkah 3") && cal.step == CAL_EMPTY);
+      scan(1);
+      assert(event("RFID_SCAN_UNVERIFIED") && !pending.active);
+      samples(200000);
+      samples(144320);
+      assert(cal.step == CAL_MASS);
+      // Massa tidak valid: tetap di langkah 3.
+      Serial.output.clear();
+      toneCalls = 0;
+      for (const char *bad : {"abc", "0", "5", "-3", "nan", "174x"}) command(bad);
+      assert(cal.step == CAL_MASS && !event("CALIBRATION_OK") && !event("CAL_ABORTED"));
+      assert(printed("Massa tidak valid") && activePattern == &PATTERN_WARNING);
+      command("RX 174"); // Massa tidak diterima lewat RX.
+      assert(cal.step == CAL_MASS);
+      command("174");
+      assert(event("CALIBRATION_OK") && fabs(scaleFactor + 320) < 0.01);
+      samples(200000);
+      // Wizard melewati batas uint32 millis().
+      nowMs = std::numeric_limits<uint32_t>::max() - 1000;
+      wizardToMassStep(200000, 144320);
+      command("174");
+      assert(eventCount("CALIBRATION_OK") == 2 && cal.step == CAL_IDLE);
     } else if (scenario == "wraparound") {
       nowMs = std::numeric_limits<uint32_t>::max() - 500;
       samples(200000, 1);

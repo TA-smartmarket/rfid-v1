@@ -25,7 +25,7 @@ constexpr uint32_t BLINK_FAULT_MS = 125;      // Status sensor error: kedip 4x/d
 constexpr uint32_t BLINK_NOT_READY_MS = 500;  // Status belum siap: kedip 1x/detik.
 constexpr uint8_t TARE_BUTTON_PIN = 25;       // Tombol ke GND, pull-up internal.
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
-constexpr uint32_t TARE_HOLD_MS = 2000;       // Tekan lama agar tidak ter-TARE tanpa sengaja.
+constexpr uint32_t CAL_HOLD_MS = 2000;        // Tahan tombol: mulai wizard kalibrasi. Klik pendek = TARE.
 constexpr char DEVICE_ID[] = "TROLLEY_SENSOR_01";
 
 constexpr uint8_t WINDOW_SIZE = 10;
@@ -43,6 +43,12 @@ constexpr uint8_t SATURATION_CONFIRM = 3;     // Sampel jenuh berturut-turut seb
 constexpr float DRIFT_TRACK_G_PER_S = 1.0f;   // Laju maksimum koreksi drift; barang masuk jauh lebih cepat.
 constexpr float AUTO_ZERO_BAND_G = 10.0f;     // Auto-zero hanya saat platform praktis kosong.
 constexpr uint32_t DRIFT_TRACK_MAX_DT_MS = 100;
+// Wizard kalibrasi C. Ambang counts dipakai bila faktor belum ada; nilai tuning dari
+// noise diam 1-3 g pada faktor -480 s.d. -570 counts/g (uji Oktober), belum diukur ulang.
+constexpr uint32_t CAL_STEP_TIMEOUT_MS = 60000;  // Batal bila satu langkah tidak maju.
+constexpr double CAL_RAW_QUIET_COUNTS = 2500.0;  // Jendela dianggap diam (tanpa faktor).
+constexpr double CAL_LOAD_MIN_COUNTS = 25000.0;  // Perubahan minimum untuk beban acuan.
+constexpr float CAL_MIN_MASS_G = 10.0f;          // Menolak salah satuan, mis. 0.207 (kg).
 
 MFRC522 rfid(RFID_SS, RFID_RST);
 HX711 scale;
@@ -97,7 +103,25 @@ bool buttonPressed = false;        // Status tombol setelah debounce.
 bool buttonRawLast = false;
 uint32_t buttonChangedMs = 0;      // Waktu pembacaan mentah terakhir berubah.
 uint32_t buttonPressedSinceMs = 0;
-bool tareFiredThisPress = false;   // Satu penekanan hanya memicu satu TARE.
+bool buttonPressHandled = false;   // Penekanan ini sudah memicu aksi (tahan) atau diabaikan.
+
+// Wizard kalibrasi: KOSONG -> BEBAN -> MASSA. Status lama disimpan untuk dipulihkan saat batal.
+enum CalStep : uint8_t { CAL_IDLE, CAL_EMPTY, CAL_LOAD, CAL_MASS };
+struct CalWizard {
+  CalStep step = CAL_IDLE;
+  uint32_t stepStartedMs = 0;
+  bool quietTimerRunning = false;
+  uint32_t quietSinceMs = 0;
+  double zeroRaw = 0.0;
+  double loadRaw = 0.0;
+  double loadRange = 0.0;
+  double savedOffset = 0.0;
+  bool savedTared = false;
+};
+CalWizard cal;
+// Beban acuan masih di platform setelah kalibrasi/batal: perubahan berat tanpa scan
+// diserap diam-diam sampai platform kembali kosong, agar mengangkatnya tidak memicu alarm.
+bool calLoadOnPlatform = false;
 
 // Pola indikator: durasi nyala/mati bergantian dalam ms, dimulai dari nyala.
 // Pola baru hanya menggantikan pola yang sedang berjalan jika prioritasnya sama atau lebih tinggi.
@@ -112,6 +136,10 @@ constexpr IndicatorPattern PATTERN_REMOVED = {1, 3, {100, 100, 100}};
 constexpr IndicatorPattern PATTERN_WARNING = {2, 5, {60, 60, 60, 60, 60}};
 constexpr IndicatorPattern PATTERN_ALARM = {3, 5, {400, 200, 400, 200, 400}};
 constexpr IndicatorPattern PATTERN_FAULT = {4, 1, {1000}};
+constexpr IndicatorPattern PATTERN_CAL_START = {2, 1, {150}};
+constexpr IndicatorPattern PATTERN_CAL_ZERO = {2, 1, {50}};
+constexpr IndicatorPattern PATTERN_CAL_LOAD = {2, 3, {50, 80, 50}};
+constexpr IndicatorPattern PATTERN_CAL_OK = {2, 1, {500}};
 
 struct EventIndicator {
   const char *event;
@@ -129,6 +157,11 @@ const EventIndicator EVENT_INDICATORS[] = {
   {"HX711_TIMEOUT", &PATTERN_FAULT},
   {"HX711_SATURATION", &PATTERN_FAULT},
   {"RFID_OFFLINE", &PATTERN_FAULT},
+  {"CAL_STARTED", &PATTERN_CAL_START},
+  {"CAL_ZERO_OK", &PATTERN_CAL_ZERO},
+  {"CAL_LOAD_OK", &PATTERN_CAL_LOAD},
+  {"CALIBRATION_OK", &PATTERN_CAL_OK},
+  {"CAL_ABORTED", &PATTERN_WARNING},
 };
 
 const IndicatorPattern *activePattern = nullptr;
@@ -140,6 +173,9 @@ bool buzzerOn = false;
 // Deklarasi eksplisit agar default argument juga aman saat disalin ke .ino.
 void sendToServerPlaceholder(const char *event, const char *uid = nullptr,
                              bool hasDelta = false, float deltaG = 0.0f);
+void abortCalWizard(const char *reason, bool restore);
+
+bool calWizardActive() { return cal.step != CAL_IDLE; }
 
 bool weightAvailable() {
   return calibrated && tared && hxOnline &&
@@ -260,6 +296,7 @@ void serviceHx711() {
       pending.active = false;
       Serial.println("[HX711] Tidak ada sampel baru. Cek kabel; "
                      "setelah pulih, kosongkan platform dan TARE ulang.");
+      abortCalWizard("HX711 tidak mengirim sampel", false);
     }
     return;
   }
@@ -285,6 +322,7 @@ void serviceHx711() {
     }
     hxSaturated = true;
     pending.active = false;
+    abortCalWizard("HX711 saturasi", false);
     return;
   }
   if (hxSaturated) {
@@ -352,6 +390,7 @@ void trackDrift() {
 }
 
 void serviceWeightEvents() {
+  if (calWizardActive()) return;  // Wizard memegang timbangan: tanpa event berat dan koreksi drift.
   if (pending.active &&
       static_cast<uint32_t>(millis() - pending.scannedAtMs) >= TAG_TIMEOUT_MS) {
     sendToServerPlaceholder("TAG_TIMEOUT", pending.uid);
@@ -364,6 +403,12 @@ void serviceWeightEvents() {
     baselineValid = true;
     playPattern(PATTERN_READY);
     Serial.println("[SISTEM] Berat acuan siap. Scan satu tag, lalu ubah beban.");
+    return;
+  }
+  if (calLoadOnPlatform && !pending.active) {
+    // Beban acuan diangkat tanpa alarm; selesai saat platform kembali kosong.
+    baselineG = weightG;
+    if (fabs(weightG) < CHANGE_THRESHOLD_G) calLoadOnPlatform = false;
     return;
   }
 
@@ -535,14 +580,15 @@ void serviceRfid() {
 }
 
 void printHelp() {
-  Serial.println("HELP | STATUS | TARE | CAL <berat_gram> | RFID");
-  Serial.println("RX PING | RX GET_STATUS | RX TARE");
-  Serial.println("Akhiri perintah dengan Newline. TARE hanya saat platform kosong.");
-  Serial.println("Tombol GPIO25: tahan 2 detik = TARE (platform kosong).");
-  Serial.println("Tampilan berat dalam kg; CAL dan field JSON weight_g/delta_g dalam gram.");
-  Serial.println("Uji sementara iPhone 13 biasa tanpa aksesori: TARE kosong, taruh HP, CAL 174.");
-  Serial.println("174 g adalah massa nominal; gunakan beban terukur untuk kalibrasi akurat.");
-  Serial.println("Faktor disimpan jika NVS berhasil. Setelah restart cukup TARE saat kosong.");
+  Serial.println("Perintah (huruf besar/kecil sama): H bantuan | S status | T tare | "
+                 "C kalibrasi | X batal | R cek RFID");
+  Serial.println("Alias: HELP, STATUS, TARE, RFID; CAL <gram> = kalibrasi cara lama (T dulu saat kosong).");
+  Serial.println("RX simulasi ESP utama: RX PING | RX S | RX T");
+  Serial.println("Kalibrasi C: kosongkan platform, tunggu tik; taruh beban acuan, tunggu 2 tik; "
+                 "ketik massanya dalam gram.");
+  Serial.println("Tombol GPIO25: klik = TARE (platform kosong); tahan 2 detik = kalibrasi C.");
+  Serial.println("Tampilan berat dalam kg; massa kalibrasi dan field JSON weight_g/delta_g dalam gram.");
+  Serial.println("Faktor disimpan jika NVS berhasil. Setelah restart cukup T saat platform kosong.");
 }
 
 // Dipakai perintah TARE (Serial dan RX) serta tombol GPIO25; syaratnya sama.
@@ -555,14 +601,171 @@ bool tryTare() {
   }
   rawOffset = rawMean;
   tared = true;
+  calLoadOnPlatform = false;  // TARE menyatakan platform kosong.
   resetWindow();
   Serial.printf("\n*** [TARE OK] Offset=%.0f counts. Tunggu pembacaan stabil lagi. ***\n", rawOffset);
   sendToServerPlaceholder("TARE_OK");
   return true;
 }
 
-// Tahan tombol TARE_HOLD_MS: TARE dijalankan sekali saat batas waktu tercapai,
-// selagi tombol masih ditekan. TARE yang ditolak dibunyikan dengan pola peringatan.
+// Angka utuh dan finite, misalnya "207" atau "250.5".
+bool parseNumber(const char *text, float &value) {
+  char *end = nullptr;
+  value = strtof(text, &end);
+  return end != text && *end == '\0' && isfinite(value);
+}
+
+// Dipakai CAL <gram> dan wizard. Nilai negatif juga sah, sesuai arah sinyal.
+void applyCalibration(float factor) {
+  scaleFactor = factor;
+  calibrated = true;
+  calLoadOnPlatform = true;  // Beban acuan masih di platform sampai diangkat.
+  bool saved = false;
+  if (preferencesReady) {
+    saved = preferences.putFloat("factor", scaleFactor) == sizeof(float);
+  }
+  resetWindow();
+  Serial.printf("\n*** [CAL OK] Faktor=%.6f counts/g; tersimpan=%s ***\n",
+                scaleFactor, saved ? "ya" : "tidak (RAM saja)");
+  sendToServerPlaceholder("CALIBRATION_OK");
+}
+
+// Kalibrasi cara lama: CAL <gram> setelah TARE di platform kosong.
+void calibrateKnownMass(const char *massText) {
+  float knownMassG = 0.0f;
+  if (!parseNumber(massText, knownMassG) || knownMassG <= 0 || !hxOnline ||
+      sampleCount != WINDOW_SIZE || !tared || pending.active) {
+    Serial.println("\n*** [CAL DITOLAK] Ketik C untuk kalibrasi terpandu, atau T saat platform "
+                   "kosong, taruh beban, tunggu diam, lalu CAL <gram>. ***");
+    return;
+  }
+  const float candidate = static_cast<float>((rawMean - rawOffset) / knownMassG);
+  if (fabs(rawMean - rawOffset) <= fmax(10.0, rawRange * 10.0) ||
+      !isfinite(candidate) || fabs(candidate) < 0.000001f ||
+      rawRange / fabs(candidate) > STABLE_BAND_G) {
+    Serial.println("\n*** [CAL DITOLAK] Beban belum stabil atau selisih raw tidak valid. ***");
+    return;
+  }
+  applyCalibration(candidate);
+}
+
+// Jendela wizard diam: pakai faktor lama bila ada, selain itu ambang counts.
+bool calWindowQuiet() {
+  if (!hxOnline || hxSaturated || sampleCount != WINDOW_SIZE) return false;
+  if (calibrated) return rawRange / fabs(scaleFactor) <= STABLE_BAND_G;
+  return rawRange <= CAL_RAW_QUIET_COUNTS;
+}
+
+// true bila kondisi terpenuhi tanpa putus selama STABLE_HOLD_MS.
+bool calConditionHeld(bool condition) {
+  const uint32_t now = millis();
+  if (!condition) {
+    cal.quietTimerRunning = false;
+    return false;
+  }
+  if (!cal.quietTimerRunning) {
+    cal.quietTimerRunning = true;
+    cal.quietSinceMs = now;
+  }
+  return static_cast<uint32_t>(now - cal.quietSinceMs) >= STABLE_HOLD_MS;
+}
+
+void calEnterStep(CalStep step) {
+  cal.step = step;
+  cal.stepStartedMs = millis();
+  cal.quietTimerRunning = false;
+}
+
+// Dipakai perintah C dan tombol tahan 2 detik. Ditolak: pola peringatan tanpa event.
+bool startCalWizard() {
+  if (pending.active || !hxOnline || hxSaturated || sampleCount != WINDOW_SIZE) {
+    Serial.println("\n*** [CAL DITOLAK] Tunggu sampel penuh, HX711 terbaca, "
+                   "dan scan selesai. ***");
+    playPattern(PATTERN_WARNING);
+    return false;
+  }
+  cal.savedOffset = rawOffset;
+  cal.savedTared = tared;
+  tared = false;  // Berat tidak valid selama wizard; nol baru diambil di langkah 1.
+  calLoadOnPlatform = false;
+  stable = false;
+  stabilityTimerRunning = false;
+  baselineValid = false;
+  calEnterStep(CAL_EMPTY);
+  Serial.println("\n*** [CAL] Langkah 1/3: kosongkan platform, lepas tangan, tunggu diam. "
+                 "X = batal. ***");
+  sendToServerPlaceholder("CAL_STARTED");
+  return true;
+}
+
+// restore = true: offset dan status TARE lama dipulihkan (X, timeout, faktor tidak valid).
+// Gangguan HX711 tidak memulihkan TARE karena sensor memang perlu nol ulang.
+void abortCalWizard(const char *reason, bool restore) {
+  if (!calWizardActive()) return;
+  cal.step = CAL_IDLE;
+  if (restore) {
+    rawOffset = cal.savedOffset;
+    tared = cal.savedTared;
+    calLoadOnPlatform = true;  // Beban acuan mungkin masih di platform.
+    if (calibrated && tared && sampleCount > 0) {
+      weightG = static_cast<float>((rawMean - rawOffset) / scaleFactor);
+    }
+  }
+  stable = false;
+  stabilityTimerRunning = false;
+  baselineValid = false;  // Berat acuan disusun ulang tanpa event.
+  Serial.printf("\n*** [CAL] Dibatalkan: %s. Faktor lama tetap dipakai. ***\n", reason);
+  sendToServerPlaceholder("CAL_ABORTED");
+}
+
+void handleCalMass(const char *text) {
+  float massG = 0.0f;
+  if (!parseNumber(text, massG) || massG < CAL_MIN_MASS_G) {
+    Serial.printf("\n*** [CAL] Massa tidak valid: %s. Ketik massa beban acuan dalam gram "
+                  "(minimal %.0f g), contoh: 500 ***\n", text, CAL_MIN_MASS_G);
+    playPattern(PATTERN_WARNING);
+    return;
+  }
+  const float candidate = static_cast<float>((cal.loadRaw - cal.zeroRaw) / massG);
+  if (!isfinite(candidate) || fabs(candidate) < 0.000001f ||
+      cal.loadRange / fabs(candidate) > STABLE_BAND_G) {
+    abortCalWizard("faktor hasil hitung tidak valid (beban kurang diam atau massa keliru)", true);
+    return;
+  }
+  cal.step = CAL_IDLE;
+  rawOffset = cal.zeroRaw;  // Nol dari langkah 1: tidak perlu TARE ulang.
+  tared = true;
+  applyCalibration(candidate);
+}
+
+// Langkah otomatis wizard; dipanggil setiap loop setelah serviceHx711().
+void serviceCalWizard() {
+  if (!calWizardActive()) return;
+  if (static_cast<uint32_t>(millis() - cal.stepStartedMs) >= CAL_STEP_TIMEOUT_MS) {
+    abortCalWizard("tidak ada kemajuan selama 60 detik", true);
+    return;
+  }
+  if (cal.step == CAL_EMPTY) {
+    if (!calConditionHeld(calWindowQuiet())) return;
+    cal.zeroRaw = rawMean;
+    calEnterStep(CAL_LOAD);
+    Serial.printf("\n*** [CAL] Langkah 2/3: nol=%.0f counts. Taruh beban acuan, lepas tangan, "
+                  "tunggu diam. ***\n", cal.zeroRaw);
+    sendToServerPlaceholder("CAL_ZERO_OK");
+  } else if (cal.step == CAL_LOAD) {
+    const bool loaded = fabs(rawMean - cal.zeroRaw) >= fmax(10.0 * rawRange, CAL_LOAD_MIN_COUNTS);
+    if (!calConditionHeld(loaded && calWindowQuiet())) return;
+    cal.loadRaw = rawMean;
+    cal.loadRange = rawRange;
+    calEnterStep(CAL_MASS);
+    Serial.printf("\n*** [CAL] Langkah 3/3: beban=%.0f counts. Ketik massa beban acuan "
+                  "dalam gram, contoh: 500 ***\n", cal.loadRaw);
+    sendToServerPlaceholder("CAL_LOAD_OK");
+  }
+}
+
+// Klik pendek (dilepas sebelum CAL_HOLD_MS) = TARE saat dilepas.
+// Tahan CAL_HOLD_MS = mulai wizard selagi masih ditekan. Selama wizard tombol diabaikan.
 void serviceTareButton() {
   const uint32_t now = millis();
   const bool raw = digitalRead(TARE_BUTTON_PIN) == LOW;
@@ -573,56 +776,57 @@ void serviceTareButton() {
   if (raw != buttonPressed &&
       static_cast<uint32_t>(now - buttonChangedMs) >= BUTTON_DEBOUNCE_MS) {
     buttonPressed = raw;
-    buttonPressedSinceMs = buttonChangedMs;
-    tareFiredThisPress = false;
+    if (buttonPressed) {
+      buttonPressedSinceMs = buttonChangedMs;
+      buttonPressHandled = calWizardActive();
+    } else if (!buttonPressHandled && !calWizardActive()) {
+      Serial.println("[TOMBOL] Klik pendek: TARE.");
+      if (!tryTare()) playPattern(PATTERN_WARNING);
+    }
+    return;
   }
-  if (!buttonPressed || tareFiredThisPress ||
-      static_cast<uint32_t>(now - buttonPressedSinceMs) < TARE_HOLD_MS) return;
-  tareFiredThisPress = true;
-  Serial.println("[TOMBOL] Tekan lama: TARE.");
-  if (!tryTare()) playPattern(PATTERN_WARNING);
+  if (!buttonPressed || buttonPressHandled ||
+      static_cast<uint32_t>(now - buttonPressedSinceMs) < CAL_HOLD_MS) return;
+  buttonPressHandled = true;
+  if (calWizardActive()) return;
+  Serial.println("[TOMBOL] Tahan 2 detik: mulai kalibrasi.");
+  startCalWizard();
 }
 
+// command sudah dipangkas dan berhuruf besar (serviceSerial).
 void handleCommand(char *command, bool fromServer) {
-  if (strcmp(command, "STATUS") == 0 || strcmp(command, "GET_STATUS") == 0) {
+  const auto is = [command](const char *name) { return strcmp(command, name) == 0; };
+  const bool isTare = is("T") || is("TARE");
+  const bool isWizard = is("C");
+  const bool isOldCal = strncmp(command, "CAL ", 4) == 0;
+  if (is("S") || is("STATUS") || is("GET_STATUS")) {
     sendToServerPlaceholder("STATUS");
-  } else if (strcmp(command, "PING") == 0) {
+  } else if (is("PING")) {
     sendToServerPlaceholder("PONG");
-  } else if (strcmp(command, "HELP") == 0 && !fromServer) {
+  } else if ((is("H") || is("HELP")) && !fromServer) {
     printHelp();
-  } else if (strcmp(command, "RFID") == 0 && !fromServer) {
+  } else if ((is("R") || is("RFID")) && !fromServer) {
     reinitRfid();  // Inisialisasi ulang dan cetak hasil validasi reader.
-  } else if (strcmp(command, "TARE") == 0) {
+  } else if (is("X") && !fromServer) {
+    if (calWizardActive()) abortCalWizard("dibatalkan dengan X", true);
+    else Serial.println("[CAL] Tidak ada wizard kalibrasi yang berjalan.");
+  } else if (calWizardActive() && (isTare || isWizard || (isOldCal && !fromServer))) {
+    Serial.println("[CAL] Wizard berjalan; ketik massa pada langkah 3 atau X untuk batal.");
+  } else if (isTare) {
     tryTare();
-  } else if (strncmp(command, "CAL ", 4) == 0 && !fromServer) {
-    char *end = nullptr;
-    const float knownMassG = strtof(command + 4, &end);
-    if (end == command + 4 || *end != '\0' || !isfinite(knownMassG) ||
-        knownMassG <= 0 || !hxOnline || sampleCount != WINDOW_SIZE ||
-        !tared || pending.active) {
-      Serial.println("\n*** [CAL DITOLAK] TARE saat kosong, taruh beban diketahui, "
-                     "tunggu diam, lalu ketik contoh: CAL 174 ***");
-      return;
-    }
-    const float candidate = static_cast<float>((rawMean - rawOffset) / knownMassG);
-    if (fabs(rawMean - rawOffset) <= fmax(10.0, rawRange * 10.0) ||
-        !isfinite(candidate) || fabs(candidate) < 0.000001f ||
-        rawRange / fabs(candidate) > STABLE_BAND_G) {
-      Serial.println("\n*** [CAL DITOLAK] Beban belum stabil atau selisih raw tidak valid. ***");
-      return;
-    }
-    scaleFactor = candidate;  // Nilai negatif juga sah, sesuai arah sinyal.
-    calibrated = true;
-    bool saved = false;
-    if (preferencesReady) {
-      saved = preferences.putFloat("factor", scaleFactor) == sizeof(float);
-    }
-    resetWindow();
-    Serial.printf("\n*** [CAL OK] Faktor=%.6f counts/g; tersimpan=%s ***\n",
-                  scaleFactor, saved ? "ya" : "tidak (RAM saja)");
-    sendToServerPlaceholder("CALIBRATION_OK");
+  } else if (isWizard && !fromServer) {
+    startCalWizard();
+  } else if (isOldCal && !fromServer) {
+    calibrateKnownMass(command + 4);
+  } else if (calWizardActive() && !fromServer && cal.step == CAL_MASS) {
+    handleCalMass(command);
   } else {
-    Serial.println("[CMD] Perintah tidak dikenal. Ketik HELP.");
+    float ignored = 0.0f;
+    if (calWizardActive() && !fromServer && parseNumber(command, ignored)) {
+      Serial.println("[CAL] Massa baru diminta pada langkah 3; tunggu tik dan 2 tik dulu.");
+    } else {
+      Serial.println("[CMD] Perintah tidak dikenal. Ketik H.");
+    }
   }
 }
 
@@ -651,8 +855,12 @@ void serviceSerial() {
         char *end = command + strlen(command);
         while (end > command && isspace(static_cast<unsigned char>(end[-1]))) --end;
         *end = '\0';
+        // Huruf kecil diterima: t = T, rx t = RX T.
+        for (char *p = command; *p; ++p) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
         if (strncmp(command, "RX ", 3) == 0) {
-          receiveFromServerPlaceholder(command + 3);
+          char *serverCommand = command + 3;
+          while (*serverCommand && isspace(static_cast<unsigned char>(*serverCommand))) ++serverCommand;
+          receiveFromServerPlaceholder(serverCommand);
         } else if (*command != '\0') {
           handleCommand(command, false);
         }
@@ -731,6 +939,7 @@ void setup() {
 void loop() {
   serviceIndicators();
   serviceHx711();
+  serviceCalWizard();     // Wizard kalibrasi memakai jendela sampel terbaru.
   serviceWeightEvents();  // Laporkan perubahan lama sebelum menerima scan baru.
   serviceSerial();
   serviceTareButton();
