@@ -8,6 +8,7 @@ flowchart TB
     subgraph INPUT["Perangkat masukan"]
         TAG["Tag RFID pada barang"] --> RFID["RFID reader RC522"]
         LOAD["Load cell / platform barang"] --> HX["HX711"]
+        BTN["Tombol TARE GPIO25<br/>tahan 2 detik"]
     end
 
     subgraph SENSOR["ESP32 sensor — implementasi saat ini"]
@@ -20,11 +21,12 @@ flowchart TB
         READ --> PROC --> EVENT --> TX
         NVS <-->|"Baca / simpan faktor"| PROC
         RX -->|"PING, GET_STATUS, TARE"| PROC
+        BTN -->|"TARE"| PROC
     end
 
     RFID -->|"SPI: UID"| READ
     HX -->|"DOUT / SCK: sampel berat"| READ
-    EVENT -->|"Hanya ITEM_ADDED"| IND["LED + buzzer melalui driver<br/>Indikasi selama 300 ms"]
+    EVENT -->|"Pola per event + status"| IND["LED GPIO27 + buzzer GPIO13<br/>melalui driver"]
     TX -->|"Cetak JSON; simulasi TX"| SERIAL["Serial Monitor<br/>115200 baud"]
     SERIAL -->|"Input manual RX ...; simulasi RX"| RX
 
@@ -52,7 +54,7 @@ flowchart TB
 1. RC522 membaca UID. HX711 membaca sinyal load cell.
 2. ESP32 melakukan kalibrasi, TARE, filter median-3 untuk membuang glitch, rata-rata 10 sampel, dan pemeriksaan kestabilan. Drift lambat diserap ke berat acuan, dan titik nol dikoreksi otomatis saat platform kosong (`CODEX.md` bagian 10.1).
 3. Scan satu tag saat berat valid dan stabil, lalu masukkan atau keluarkan satu barang dalam 10 detik. Perubahan berat stabil minimal 20 g menghasilkan `ITEM_ADDED` atau `ITEM_REMOVED`.
-4. `ITEM_ADDED` memicu LED dan buzzer selama 300 ms. Event serta telemetri periodik setiap 5 detik dicetak sebagai JSON ke Serial Monitor.
+4. Setiap event penting memicu pola LED GPIO27 dan buzzer GPIO13 (masuk, keluar, peringatan, alarm tanpa scan, sensor error). Tanpa event, LED menampilkan status sensor error/belum siap/siap (`CLAUDE.md` bagian 3.4). Event serta telemetri periodik setiap 5 detik dicetak sebagai JSON ke Serial Monitor.
 5. Perintah `RX PING`, `RX GET_STATUS`, dan `RX TARE` yang diketik di Serial Monitor mensimulasikan perintah dari ESP32 utama.
 
 ## Placeholder yang bisa dilengkapi nanti
