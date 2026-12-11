@@ -5,4 +5,4 @@ Setiap rencana disimpan di folder bertanggal `YYYY-MM-DD-<topik>/`, berisi `plan
 | Folder | Spec | Status |
 | --- | --- | --- |
 | [`2026-11-26-monitor-sensor/`](2026-11-26-monitor-sensor/) | `docs/superpowers/specs/2026-11-26-monitor-sensor-design.md` | T1–T12 selesai; T13–T17 terbuka |
-| [`2026-12-11-kalibrasi-wizard/`](2026-12-11-kalibrasi-wizard/) | `docs/superpowers/specs/2026-12-11-kalibrasi-wizard-design.md` | Rencana disusun; belum dikerjakan |
+| [`2026-12-11-kalibrasi-wizard/`](2026-12-11-kalibrasi-wizard/) | `docs/superpowers/specs/2026-12-11-kalibrasi-wizard-design.md` | Selesai 11 Des 2026 (lulus tes host/Playwright); uji di perangkat menunggu HX711 dan RC522 berfungsi |

@@ -18,8 +18,8 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Tunjukkan kepada pemilik, tanpa logika: konstanta baru (spec 3.4), `enum CalStep`, struct state wizard, deklarasi fungsi wizard dan pola bunyi, perubahan urutan `loop()`, serta daftar nama skenario tes host baru, masing-masing dengan komentar TODO.
 
 **Kriteria penerimaan:**
-- [ ] Skeleton ditunjukkan sebagai diff yang dapat dikompilasi (`pio run` berhasil, tes host lama tetap lulus).
-- [ ] Pemilik menyetujui skeleton sebelum tugas 1 dimulai.
+- [x] ~~Skeleton ditunjukkan~~ Dilewati: pemilik meminta dikerjakan sampai selesai tanpa jeda (11 Des 2026).
+- [x] Digantikan instruksi pemilik "lanjut sampai beres".
 
 **Ketergantungan:** tidak ada
 
@@ -32,13 +32,13 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** `serviceSerial()` memangkas baris dan mengubahnya ke huruf besar, termasuk awalan `RX`. `handleCommand()` menerima `H`/`S`/`T`/`R` beserta aliasnya (spec 3.1). Angka di luar wizard menjadi perintah tidak dikenal. Teks `HELP` ditulis ulang tanpa contoh massa ponsel, dan pesan `[CAL DITOLAK]` lama menyarankan `C`.
 
 **Kriteria penerimaan:**
-- [ ] `t`, `T`, `tare`, `TARE`, `rx t`, dan `RX TARE` menghasilkan TARE dengan syarat `tryTare()` yang sama.
-- [ ] `s`, `STATUS`, `GET_STATUS`, `RX S`, dan `RX PING` dilayani. `H`/`HELP` dan `R`/`RFID` hanya dilayani dari Serial lokal.
-- [ ] Teks `HELP` dan pesan `[CAL DITOLAK]` tidak lagi memuat `174` maupun `iPhone`.
+- [x] `t`, `T`, `tare`, `TARE`, `rx t`, dan `RX TARE` menghasilkan TARE dengan syarat `tryTare()` yang sama.
+- [x] `s`, `STATUS`, `GET_STATUS`, `RX S`, dan `RX PING` dilayani. `H`/`HELP` dan `R`/`RFID` hanya dilayani dari Serial lokal.
+- [x] Teks `HELP` dan pesan `[CAL DITOLAK]` tidak lagi memuat `174` maupun `iPhone`.
 
 **Verifikasi:**
-- [ ] Skenario host baru `command_aliases` lulus; skenario `commands` lama disesuaikan bila memeriksa teks lama.
-- [ ] `pio run` berhasil.
+- [x] Skenario host baru `command_aliases` lulus; skenario `commands` lama disesuaikan bila memeriksa teks lama.
+- [x] `pio run` berhasil.
 
 **Ketergantungan:** tugas 0
 
@@ -51,13 +51,13 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** `C` memulai wizard bila syarat mulai terpenuhi (spec 3.3). Langkah kosong, beban, dan massa berjalan dengan kriteria diam berbasis faktor lama atau `CAL_RAW_QUIET_COUNTS`. Event `CAL_STARTED`, `CAL_ZERO_OK`, `CAL_LOAD_OK`, dan `CALIBRATION_OK` dicetak, dan pola bunyi spec 4.2 ditambahkan ke `EVENT_INDICATORS`. Selama wizard `tared = false` dan `serviceWeightEvents()` tidak menghasilkan event. Massa yang valid menyimpan faktor ke NVS, menetapkan `rawOffset = zeroRaw`, `tared = true`, dan mencetak log `[CAL OK] Faktor=...` dengan format lama.
 
 **Kriteria penerimaan:**
-- [ ] Wizard dengan faktor lama negatif maupun tanpa faktor menghasilkan urutan event yang benar.
-- [ ] Hasil wizard: faktor tersimpan di mock NVS, offset sama dengan titik nol, dan berat terbaca mendekati massa acuan tanpa TARE ulang.
-- [ ] Setiap event wizard membunyikan pola yang ditentukan spec 4.2; `CAL <gram>` lama berbunyi 500 ms saat berhasil.
+- [x] Wizard dengan faktor lama negatif maupun tanpa faktor menghasilkan urutan event yang benar.
+- [x] Hasil wizard: faktor tersimpan di mock NVS, offset sama dengan titik nol, dan berat terbaca mendekati massa acuan tanpa TARE ulang.
+- [x] Setiap event wizard membunyikan pola yang ditentukan spec 4.2; `CAL <gram>` lama berbunyi 500 ms saat berhasil.
 
 **Verifikasi:**
-- [ ] Skenario host baru `cal_wizard` dan `cal_wizard_uncalibrated` lulus; `indicator_patterns` diperluas untuk pola wizard.
-- [ ] Skenario lama tetap lulus. `pio run` berhasil.
+- [x] Skenario host baru `cal_wizard` dan `cal_wizard_uncalibrated` lulus; `indicator_patterns` diperluas untuk pola wizard.
+- [x] Skenario lama tetap lulus. `pio run` berhasil.
 
 **Ketergantungan:** tugas 1
 
@@ -70,13 +70,13 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Tambahkan jalur gagal pada spec 3.3. `X` dan timeout 60 detik per langkah memulihkan offset serta `tared`. Gangguan `HX711_TIMEOUT`/`HX711_SATURATION` membatalkan wizard tanpa pemulihan. Massa tidak valid tetap di langkah 3 dengan pola peringatan. Selama wizard, `T`, `CAL <gram>`, `C`, dan `RX T` ditolak, sedangkan scan RFID mendapat `RFID_SCAN_UNVERIFIED`.
 
 **Kriteria penerimaan:**
-- [ ] Setiap pembatalan mencetak `[CAL] Dibatalkan: <alasan>.` lalu tepat satu `CAL_ABORTED`, dan faktor lama tidak berubah.
-- [ ] `abc`, `0`, dan `5` di langkah 3 ditolak tanpa keluar dari wizard; angka di langkah 1–2 ditolak dengan pesan khusus.
-- [ ] Syarat mulai yang tidak terpenuhi (scan menunggu, HX711 offline, jendela belum penuh) mencetak `[CAL DITOLAK]` dan pola peringatan tanpa event.
+- [x] Setiap pembatalan mencetak `[CAL] Dibatalkan: <alasan>.` lalu tepat satu `CAL_ABORTED`, dan faktor lama tidak berubah.
+- [x] `abc`, `0`, dan `5` di langkah 3 ditolak tanpa keluar dari wizard; angka di langkah 1–2 ditolak dengan pesan khusus.
+- [x] Syarat mulai yang tidak terpenuhi (scan menunggu, HX711 offline, jendela belum penuh) mencetak `[CAL DITOLAK]` dan pola peringatan tanpa event.
 
 **Verifikasi:**
-- [ ] Skenario host baru `cal_wizard_abort` (X, timeout, HX711 timeout, faktor gagal validasi) dan `cal_wizard_guards` (perintah ditolak, scan, massa tidak valid, `millis()` berputar) lulus.
-- [ ] `pio run` berhasil.
+- [x] Skenario host baru `cal_wizard_abort` (X, timeout, HX711 timeout, faktor gagal validasi) dan `cal_wizard_guards` (perintah ditolak, scan, massa tidak valid, `millis()` berputar) lulus.
+- [x] `pio run` berhasil.
 
 **Ketergantungan:** tugas 2
 
@@ -89,13 +89,13 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Ubah `serviceTareButton()` sesuai spec 3.2. Klik pendek (30 ms sampai < 2 s) menjalankan `tryTare()` saat tombol dilepas. Tahan `CAL_HOLD_MS` memulai wizard selagi tombol ditekan, tanpa TARE saat dilepas. Selama wizard, tombol diabaikan. `TARE_HOLD_MS` diganti nama menjadi `CAL_HOLD_MS`.
 
 **Kriteria penerimaan:**
-- [ ] Klik pendek menghasilkan tepat satu `TARE_OK` setelah dilepas; TARE yang ditolak membunyikan pola peringatan.
-- [ ] Tahan 2 detik menghasilkan `CAL_STARTED` saat batas tercapai, dan melepas tombol tidak menghasilkan `TARE_OK`.
-- [ ] Klik atau tahan selama wizard tidak mengubah state wizard maupun offset.
+- [x] Klik pendek menghasilkan tepat satu `TARE_OK` setelah dilepas; TARE yang ditolak membunyikan pola peringatan.
+- [x] Tahan 2 detik menghasilkan `CAL_STARTED` saat batas tercapai, dan melepas tombol tidak menghasilkan `TARE_OK`.
+- [x] Klik atau tahan selama wizard tidak mengubah state wizard maupun offset.
 
 **Verifikasi:**
-- [ ] Skenario `tare_button` ditulis ulang (pantulan 5 ms, klik, tolak, `millis()` berputar) dan skenario baru `cal_button` lulus.
-- [ ] `pio run` berhasil.
+- [x] Skenario `tare_button` ditulis ulang (pantulan 5 ms, klik, tolak, `millis()` berputar) dan skenario baru `cal_button` lulus.
+- [x] `pio run` berhasil.
 
 **Ketergantungan:** tugas 3
 
@@ -105,10 +105,11 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 
 ### Titik cek A: firmware
 
-- [ ] `python test/host/run.py` lulus seluruhnya; jumlah skenario dicatat.
-- [ ] `pio run` berhasil; penggunaan RAM dan flash dicatat.
-- [ ] Format payload dan log `[SENSOR]` tidak berubah (diff ditinjau).
-- [ ] Tinjauan pemilik, lalu commit. Status: "lulus tes host-mock", belum diuji di hardware.
+- [x] `python test/host/run.py` lulus seluruhnya: 28 skenario.
+- [x] `pio run` berhasil: RAM 6,7%, flash 23,9%.
+- [x] Format payload dan log `[SENSOR]` tidak berubah (diff ditinjau).
+- [x] Commit `7a38a71`. Status: "lulus tes host-mock", belum diuji di hardware.
+- [ ] Tinjauan pemilik (ditunda; pemilik AFK).
 
 ---
 
@@ -119,8 +120,8 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Tunjukkan ekspor `console-format.js`, `cal-wizard.js`, dan `cal-panel.js` beserta signature, bentuk objek keluaran, dan nama tes, masing-masing dengan TODO.
 
 **Kriteria penerimaan:**
-- [ ] `npm test` tetap lulus dengan skeleton.
-- [ ] Pemilik menyetujui skeleton.
+- [x] ~~Skeleton~~ Dilewati atas instruksi pemilik; modul langsung ditulis bersama tesnya.
+- [x] Digantikan instruksi pemilik "lanjut sampai beres".
 
 **Ketergantungan:** titik cek A (atau spec, bila dikerjakan paralel)
 
@@ -133,12 +134,12 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Tambahkan empat event `CAL_*` ke `KNOWN_EVENTS`. `demo.js` meniru perilaku firmware baru: huruf kecil, inisial, alias, `X`, angka massa, wizard tiga langkah (langkah 2 memakai berat simulasi dari tombol demo tambah barang), pesan penolakan, dan `HELP` baru.
 
 **Kriteria penerimaan:**
-- [ ] `parseLine()` menerima payload dengan event `CAL_*` sebagai `payload`, bukan `invalid`.
-- [ ] Mode demo menghasilkan urutan event wizard yang sama dengan skenario host `cal_wizard`, termasuk batal dengan `X`.
-- [ ] `t` dan `RX T` di mode demo menjalankan TARE.
+- [x] `parseLine()` menerima payload dengan event `CAL_*` sebagai `payload`, bukan `invalid`.
+- [x] Mode demo menghasilkan urutan event wizard yang sama dengan skenario host `cal_wizard`, termasuk batal dengan `X`.
+- [x] `t` dan `RX T` di mode demo menjalankan TARE.
 
 **Verifikasi:**
-- [ ] `protocol.test.mjs` dan `demo.test.mjs` diperluas dan lulus.
+- [x] `protocol.test.mjs` dan `demo.test.mjs` diperluas dan lulus.
 
 **Ketergantungan:** tugas 5
 
@@ -151,11 +152,11 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Modul murni yang menyusun status wizard dari baris yang sudah di-parse (spec 5.2): transisi `CAL_*`, kembali idle karena `CALIBRATION_OK`/`CAL_ABORTED`/banner boot, pengaman 65 detik, dan tampilan `{ active, step, title, instruction, massEnabled }`.
 
 **Kriteria penerimaan:**
-- [ ] Semua transisi dan pengaman 65 detik teruji dengan waktu yang disuntikkan, tanpa `Date.now()`.
-- [ ] Isian massa hanya aktif di langkah 3.
+- [x] Semua transisi dan pengaman 65 detik teruji dengan waktu yang disuntikkan, tanpa `Date.now()`.
+- [x] Isian massa hanya aktif di langkah 3.
 
 **Verifikasi:**
-- [ ] `web/test/cal-wizard.test.mjs` lulus.
+- [x] `web/test/cal-wizard.test.mjs` lulus.
 
 **Ketergantungan:** tugas 5
 
@@ -168,12 +169,12 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Modul murni yang mengubah baris Serial menjadi baris konsol ringkas (spec 5.1): `waktu · #seq · EVENT · detail` untuk payload, level warna per event, gema perintah `> T`, baris log apa adanya, `[TX-SIMULASI]` disembunyikan, dan penanda `[SENSOR]` serta `TELEMETRY` untuk filter.
 
 **Kriteria penerimaan:**
-- [ ] Detail per event memuat field yang relevan (UID, berat, delta, status) dalam kg tiga desimal sesuai `format.js`.
-- [ ] Setiap event yang dikenal mendapat level `ok`, `warn`, `error`, atau netral sesuai spec 5.1.
-- [ ] JSON mentah tersedia untuk dibuka.
+- [x] Detail per event memuat field yang relevan (UID, berat, delta, status) dalam kg tiga desimal sesuai `format.js`.
+- [x] Setiap event yang dikenal mendapat level `ok`, `warn`, `error`, atau netral sesuai spec 5.1.
+- [x] JSON mentah tersedia untuk dibuka.
 
 **Verifikasi:**
-- [ ] `web/test/console-format.test.mjs` lulus.
+- [x] `web/test/console-format.test.mjs` lulus.
 
 **Ketergantungan:** tugas 5
 
@@ -183,7 +184,7 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 
 ### Titik cek B: modul web
 
-- [ ] `cd web && npm test` lulus; jumlah tes dicatat.
+- [x] `cd web && npm test` lulus: 182 tes.
 
 ---
 
@@ -194,12 +195,12 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Konsol tab Konsol memakai `console-format.js` dan menampilkan satu baris per kejadian. Klik membuka JSON, `[TX-SIMULASI]` tidak tampil, dan kotak "sembunyikan TELEMETRY" (bawaan aktif) menggantikan "sembunyikan json". Panel wizard dari `cal-panel.js` dipasang. Tombol cepat menjadi T/S/C/H, placeholder dan datalist diperbarui, dan `text-transform` di `style.css` baris 222 dihapus.
 
 **Kriteria penerimaan:**
-- [ ] Mode demo: wizard dapat dijalankan dari tombol C sampai `CALIBRATION_OK`, termasuk batal.
-- [ ] Konsol hanya memakai token warna Monolith, tanpa kode warna langsung.
-- [ ] Tidak ada regresi fitur lama: log, keranjang, grafik, sesi, dan ekspor CSV.
+- [x] Mode demo: wizard dapat dijalankan dari tombol C sampai `CALIBRATION_OK`, termasuk batal.
+- [x] Konsol hanya memakai token warna Monolith, tanpa kode warna langsung.
+- [x] Tidak ada regresi fitur lama: log, keranjang, grafik, sesi, dan ekspor CSV.
 
 **Verifikasi:**
-- [ ] `npm test` lulus; pemeriksaan Playwright di tugas 11.
+- [x] `npm test` lulus; pemeriksaan Playwright di tugas 11.
 
 **Ketergantungan:** titik cek B
 
@@ -212,11 +213,11 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Perubahan yang sama untuk kartu konsol `monitor.html`, memakai modul yang sama. Tombol Ping tetap ada.
 
 **Kriteria penerimaan:**
-- [ ] Wizard dan konsol ringkas berperilaku sama dengan `index.html`.
-- [ ] Grafik dan sesi uji `monitor.html` tidak berubah.
+- [x] Wizard dan konsol ringkas berperilaku sama dengan `index.html`.
+- [x] Grafik dan sesi uji `monitor.html` tidak berubah.
 
 **Verifikasi:**
-- [ ] `npm test` lulus; pemeriksaan Playwright di tugas 11.
+- [x] `npm test` lulus; pemeriksaan Playwright di tugas 11.
 
 **Ketergantungan:** tugas 9
 
@@ -229,8 +230,8 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 **Deskripsi:** Pasang paket `playwright` di scratchpad (bukan di repo). Jalankan pemeriksaan mode demo untuk kedua halaman pada 1366×768 dan 390 px: konsol ringkas, klik membuka JSON, filter, wizard sampai selesai, batal, dan tidak ada error console. Simpan tangkapan layar di scratchpad.
 
 **Kriteria penerimaan:**
-- [ ] Semua pemeriksaan lulus tanpa error console di kedua halaman dan kedua ukuran.
-- [ ] Tangkapan layar konsol dan panel wizard tersedia untuk ditinjau pemilik.
+- [x] Semua pemeriksaan lulus tanpa error console di kedua halaman dan kedua ukuran.
+- [x] Tangkapan layar konsol dan panel wizard tersedia untuk ditinjau pemilik.
 
 **Ketergantungan:** tugas 10
 
@@ -240,9 +241,9 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 
 ### Titik cek C: web
 
-- [ ] `npm test` dan pemeriksaan Playwright lulus.
+- [x] `npm test` dan pemeriksaan Playwright lulus.
 - [ ] Pemilik mencoba mode demo (`?demo=1`) di browser sendiri.
-- [ ] Commit. Status: "lulus tes host/Playwright", belum diuji di hardware.
+- [x] Commit `8d0301c`. Status: "lulus tes host/Playwright", belum diuji di hardware.
 
 ---
 
@@ -257,11 +258,11 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 - `test/host/README.md`: cakupan skenario baru.
 
 **Kriteria penerimaan:**
-- [ ] Tidak ada lagi petunjuk "tahan tombol 2 detik untuk TARE" maupun contoh `CAL 174` di dokumen aktif.
-- [ ] Konstanta tuning ditandai sebagai nilai awal yang belum diukur.
+- [x] Tidak ada lagi petunjuk "tahan tombol 2 detik untuk TARE" maupun contoh `CAL 174` di dokumen aktif.
+- [x] Konstanta tuning ditandai sebagai nilai awal yang belum diukur.
 
 **Verifikasi:**
-- [ ] `git grep -nE "TARE_HOLD_MS|tahan.*2 detik.*TARE|CAL 174" -- . ":(exclude)docs/arsip" ":(exclude)docs/CHANGELOG.md" ":(exclude)docs/superpowers" ":(exclude)tasks"` kosong.
+- [x] `git grep -nE "TARE_HOLD_MS|tahan.*2 detik.*TARE|CAL 174" -- . ":(exclude)docs/arsip" ":(exclude)docs/CHANGELOG.md" ":(exclude)docs/superpowers" ":(exclude)tasks"` kosong.
 
 **Ketergantungan:** titik cek C
 
@@ -278,11 +279,11 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 - Status spec dan `tasks/README.md`.
 
 **Kriteria penerimaan:**
-- [ ] Angka tes di `status-dan-uji.md` sama dengan hasil titik cek A–C.
-- [ ] Tidak ada klaim "diuji di hardware" untuk fitur rencana ini.
+- [x] Angka tes di `status-dan-uji.md` sama dengan hasil titik cek A–C.
+- [x] Tidak ada klaim "diuji di hardware" untuk fitur rencana ini.
 
 **Verifikasi:**
-- [ ] Tinjauan diff dokumen.
+- [x] Tinjauan diff dokumen.
 
 **Ketergantungan:** tugas 12
 
@@ -292,7 +293,8 @@ Tingkat verifikasi yang dicatat: "sudah diuji di hardware", "lulus tes host-mock
 
 ### Titik cek D: selesai
 
-- [ ] `python test/host/run.py`, `cd web && npm test`, dan `pio run` lulus.
-- [ ] Grep data pribadi pada file yang berubah bersih.
-- [ ] Commit; pemilik melakukan push.
+- [x] `python test/host/run.py`, `cd web && npm test`, dan `pio run` lulus.
+- [x] Grep data pribadi pada file yang berubah bersih.
+- [x] Commit oleh Claude.
+- [ ] Push oleh pemilik.
 - [ ] Tinjauan akhir bersama pemilik. Uji di perangkat dijadwalkan setelah HX711 dan RC522 berfungsi.

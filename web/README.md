@@ -111,8 +111,9 @@ ada `ui-base` Dashboard 2.0 lain. Cara lain: menu **Import** di editor Node-RED 
 1. Nyalakan ESP32 dan tunggu 3–5 menit karena ada drift pemanasan (jurnal uji di
    [`docs/status-dan-uji.md`](../docs/status-dan-uji.md) bagian 3.1).
 2. Klik **Serial** dan pilih port ESP32 (CP210x/CH340).
-3. Tab **Konsol**: kosongkan platform lalu klik **Tare**. Faktor kalibrasi tersimpan di NVS.
-   Kalibrasi ulang hanya kalau perlu, mengikuti prosedur di
+3. Tab **Konsol**: kosongkan platform lalu klik **T · Tare**. Faktor kalibrasi tersimpan di NVS.
+   Untuk kalibrasi ulang, klik **C · Kalibrasi** dan ikuti panel wizard: kosongkan platform, taruh beban
+   acuan, lalu isi **MASSA (g)** di langkah 3. Prosedur lengkap ada di
    [`docs/panduan-hardware.md`](../docs/panduan-hardware.md) bagian 4.
 4. Tunggu chip **stabil** bertitik hijau. Scan tag: bola hantu berkedip di atas troli dengan hitung mundur 10 detik.
 5. Masukkan barang. Bola jatuh ke keranjang, label muncul di samping, dan daftar serta total harga bertambah.
@@ -136,6 +137,9 @@ dan muncul peringatan untuk TARE ulang. Error serial non-fatal saat bootloader m
 | Layar TV / pameran | `?kiosk=1` menyembunyikan semua kontrol dan memutar troli pelan. Contoh: `http://<ip>:8787/?ws=auto&kiosk=1` lewat bridge |
 | Presentasi tanpa hardware | `?demo=1`, atau `?demo=1&kiosk=1`. Tombol demo: tambah/keluarkan barang, perubahan tanpa scan, scan tanpa barang, restart ESP |
 | Bunyi | Pengaturan → Bunyi saat barang masuk/keluar |
+| Konsol ringkas | Tab **Konsol** (`index.html`) atau kartu **KONSOL** (`monitor.html`): satu baris per kejadian (`waktu · #seq · EVENT · detail`), warna hanya untuk status. Klik baris event untuk membuka JSON mentahnya. `[TX-SIMULASI]` tidak ditampilkan; `[SENSOR]` dan `TELEMETRY` dapat disembunyikan. Perintah yang dikirim tampil sebagai `> T` |
+| Wizard kalibrasi | Tombol **C · Kalibrasi** atau tombol fisik ditahan 2 detik. Panel menampilkan langkah 1–3 dari event `CAL_*`, isian massa di langkah 3, dan **Batal (X)**. Di mode demo, **+ Barang** pada langkah 2 meletakkan beban acuan 500 g |
+| Perintah singkat | `T` tare, `S` status, `C` kalibrasi, `X` batal, `H` bantuan, `R` cek RFID; huruf kecil boleh. Nama panjang (`TARE`, `STATUS`, `CAL <gram>`) tetap diterima |
 
 ## Katalog produk
 
@@ -160,6 +164,7 @@ dan muncul peringatan untuk TARE ulang. Error serial non-fatal saat bootloader m
 | `RFID_SCAN` | Bola hantu + hitung mundur; untuk barang yang sudah ada, bolanya berkedip |
 | `WEIGHT_CHANGED_UNPAIRED` | Toast merah, penghitung "tanpa scan", penanda ! di grafik |
 | `RFID_INVALID` / `RFID_OFFLINE` | Toast peringatan (UID ditolak) / error (reader RC522 tidak merespons); keranjang tidak berubah |
+| `CAL_STARTED` / `CAL_ZERO_OK` / `CAL_LOAD_OK` / `CAL_ABORTED` | Panel wizard kalibrasi di konsol; keranjang tidak berubah |
 | Berat terukur ≠ jumlah barang (≥ 20 g, stabil) | Peringatan selisih + bola abu "Beban tanpa tag" |
 | Berat keluar beda dari saat masuk | Peringatan `REMOVED_MISMATCH` |
 | UID masuk dua kali / keluar tanpa pernah masuk | Peringatan |
@@ -168,7 +173,7 @@ dan muncul peringatan untuk TARE ulang. Error serial non-fatal saat bootloader m
 
 Web hanya merekonstruksi keranjang dari event. Web **tidak** membuktikan bahwa barang
 fisik sama dengan tag yang discan; aturan pemasangan dan batasannya di
-[`docs/firmware.md`](../docs/firmware.md) bagian 3 tetap berlaku.
+[`docs/firmware.md`](../docs/firmware.md) bagian 3.2 tetap berlaku.
 
 ## Struktur
 
@@ -185,6 +190,8 @@ web/
   js/monitor/      sensor-panel.js (grafik + sesi uji, dipakai index.html dan monitor.html),
                    sesi, ringkasan, ekspor, dan main.js milik monitor.html
   js/ui.js         panel samping
+  js/console-format.js, js/console-view.js   konsol ringkas (murni + DOM), dipakai kedua halaman
+  js/cal-wizard.js, js/cal-panel.js         status dan panel wizard kalibrasi C
   js/main.js       perakitan
   js/sources/      serial.js, demo.js (simulator firmware), websocket.js
   vendor/three/    three.js r160 (lokal, tidak butuh internet)

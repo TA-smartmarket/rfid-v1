@@ -71,26 +71,30 @@ Jenis buzzer (aktif atau pasif), tegangan, dan arusnya belum dikonfirmasi. Janga
 
 | Kategori | Event | Pola (ms) | Prioritas |
 | --- | --- | --- | --- |
-| Sistem siap | `[SISTEM] Berat acuan siap` (setelah TARE/CAL) | 1 tik 50 | 0 |
+| Sistem siap | `[SISTEM] Berat acuan siap` (setelah TARE/kalibrasi) | 1 tik 50 | 0 |
 | Barang masuk | `ITEM_ADDED` | 1 bip 300 | 1 |
 | Barang keluar | `ITEM_REMOVED` | 2 bip: 100 nyala, 100 mati, 100 nyala | 1 |
-| Peringatan | `RFID_INVALID`, `RFID_BUSY`, `RFID_SCAN_UNVERIFIED`, `TAG_TIMEOUT` | 3 bip cepat 60/60 | 2 |
+| Peringatan | `RFID_INVALID`, `RFID_BUSY`, `RFID_SCAN_UNVERIFIED`, `TAG_TIMEOUT`, `CAL_ABORTED`; juga TARE/`C` ditolak dan massa wizard tidak valid | 3 bip cepat 60/60 | 2 |
+| Wizard mulai | `CAL_STARTED` | 1 bip 150 | 2 |
+| Nol tersimpan | `CAL_ZERO_OK` | 1 tik 50 | 2 |
+| Beban acuan tersimpan | `CAL_LOAD_OK` | 2 tik: 50 nyala, 80 mati, 50 nyala | 2 |
+| Kalibrasi berhasil | `CALIBRATION_OK` (wizard maupun `CAL <gram>`) | 1 bip 500 | 2 |
 | Alarm | `WEIGHT_CHANGED_UNPAIRED` | 3 bip panjang 400/200 | 3 |
 | Sensor error | `HX711_TIMEOUT`, `HX711_SATURATION`, `RFID_OFFLINE` | 1 bip 1000 | 4 |
 
-Pola baru hanya menggantikan pola yang sedang berjalan jika prioritasnya sama atau lebih tinggi. Event lain (`RFID_SCAN`, `TARE_OK`, `CALIBRATION_OK`, `TELEMETRY`, `STATUS`, `PONG`) tidak berbunyi. Pemetaan event ada di tabel `EVENT_INDICATORS` dan dipicu dari `sendToServerPlaceholder()`. Pertahankan pemanggilan `playEventIndicator()` saat transport asli menggantikan isi fungsi tersebut.
+Pola baru hanya menggantikan pola yang sedang berjalan jika prioritasnya sama atau lebih tinggi. Event lain (`RFID_SCAN`, `TARE_OK`, `TELEMETRY`, `STATUS`, `PONG`) tidak berbunyi. Pemetaan event ada di tabel `EVENT_INDICATORS` dan dipicu dari `sendToServerPlaceholder()`. Pertahankan pemanggilan `playEventIndicator()` saat transport asli menggantikan isi fungsi tersebut.
 
 **Status LED tanpa pola.** Buzzer diam.
 
 | Kondisi | LED |
 | --- | --- |
 | Sensor error: HX711 tidak mengirim sampel, HX711 saturasi, atau RC522 offline | Kedip cepat, 125 ms (`BLINK_FAULT_MS`) |
-| Belum siap: belum kalibrasi, belum TARE, atau berat acuan belum siap | Kedip pelan, 500 ms (`BLINK_NOT_READY_MS`) |
+| Belum siap: belum kalibrasi, belum TARE, wizard kalibrasi berjalan, atau berat acuan belum siap | Kedip pelan, 500 ms (`BLINK_NOT_READY_MS`) |
 | Siap | Mati |
 
 Pola dijalankan dengan `millis()` tanpa `delay()`, sehingga sensor dan perintah serial tetap dilayani. Bila loop sempat tertahan, langkah pola yang terlewat dilompati. PWM buzzer memakai LEDC channel 0, resolusi 8 bit. Timer disiapkan sebelum pin dihubungkan (API core ESP32 2.x); ini memperbaiki error `LEDC is not initialized` pada core 2.0.17. Jika setup timer gagal, buzzer tetap mati dan LED tetap berfungsi.
 
-### 2.5 Tombol TARE fisik
+### 2.5 Tombol TARE dan kalibrasi
 
 | Komponen | Pin ESP32 | Rangkaian |
 | --- | --- | --- |
@@ -98,7 +102,13 @@ Pola dijalankan dengan `millis()` tanpa `delay()`, sehingga sensor dan perintah 
 
 Pada tombol 4 kaki, dua pasang kaki tersambung di dalam. Sambungkan dua kaki yang letaknya diagonal agar pasti melewati saklar, atau periksa pasangan kaki dengan mode continuity multimeter. Pasang tombol pada rangka atau pegangan troli, **bukan pada platform timbangan**, agar tekanan jari tidak ikut terbaca sebagai berat.
 
-Tahan tombol 2 detik (`TARE_HOLD_MS`) saat platform kosong. TARE dijalankan sekali begitu batas tercapai, selagi tombol masih ditekan; menahan lebih lama tidak mengulang TARE. Pembacaan tombol di-debounce 30 ms (`BUTTON_DEBOUNCE_MS`). Syarat TARE sama dengan perintah Serial: tidak ada scan yang menunggu, HX711 online, jendela 10 sampel penuh, dan berat diam. Jika berhasil, payload `TARE_OK` dikirim dan bunyi "tik" sistem siap terdengar sekitar 1–2 detik kemudian. Jika ditolak, log `[TARE DITOLAK]` dicetak dan pola peringatan (3 bip cepat) dibunyikan. Perintah `TARE` dan `RX TARE` tetap tersedia.
+| Aksi | Hasil |
+| --- | --- |
+| Klik pendek (30 ms sampai kurang dari 2 detik) | TARE saat tombol **dilepas**. Platform harus kosong |
+| Tahan 2 detik (`CAL_HOLD_MS`) | Wizard kalibrasi dimulai (1 bip) selagi tombol masih ditekan; melepas tombol sesudahnya tidak menjalankan TARE. Massa beban acuan tetap diketik di Serial atau web (bagian 4) |
+| Klik atau tahan selama wizard berjalan | Diabaikan, agar sentuhan tidak sengaja tidak mengubah titik nol |
+
+Pembacaan tombol di-debounce 30 ms (`BUTTON_DEBOUNCE_MS`); tekanan yang lebih singkat tidak terdaftar. Syarat TARE dari tombol sama dengan perintah `T`: tidak ada scan yang menunggu, HX711 online, jendela 10 sampel penuh, dan berat diam. Jika berhasil, payload `TARE_OK` dikirim dan bunyi "tik" sistem siap terdengar sekitar 1–2 detik kemudian. Jika ditolak, log `[TARE DITOLAK]` dicetak dan pola peringatan (3 bip cepat) dibunyikan. Klik pendek tidak dapat membedakan platform kosong dari platform berisi barang; TARE yang tidak sengaja saat ada barang membuat titik nol salah. Risiko ini diterima pemilik proyek demi kemudahan, dan perintah `T`/`RX T` tetap tersedia.
 
 ## 3. Upload firmware
 
@@ -128,17 +138,32 @@ Gunakan library HX711 **bogde** agar API sesuai kode. Pada library ini argumen k
 
 Kalibrasi wajib dilakukan sebelum raw HX711 boleh dianggap gram. Gunakan beban dengan massa yang diketahui, misalnya anak timbangan 500 g; volume kemasan 500 ml tidak otomatis berarti massa 500 g.
 
-Ponsel acuan tim sudah ditimbang dengan hasil **207 g** (ditetapkan pemilik proyek 11 Desember 2026). Pakai ponsel itu dalam kondisi yang sama seperti saat ditimbang. Angka 174 g dari [spesifikasi Apple iPhone 13](https://support.apple.com/en-az/111872) hanyalah massa nominal tanpa aksesori dan tidak dipakai lagi. Teks `HELP` dan pesan `CAL DITOLAK` di firmware masih mencontohkan `CAL 174`; ikuti dokumen ini. Ponsel cukup untuk mencoba alur, tetapi akurasi tetap perlu diperiksa dengan beberapa beban terukur.
+Ponsel acuan tim sudah ditimbang dengan hasil **207 g** (ditetapkan pemilik proyek 11 Desember 2026). Pakai ponsel itu dalam kondisi yang sama seperti saat ditimbang. Angka 174 g dari [spesifikasi Apple iPhone 13](https://support.apple.com/en-az/111872) hanyalah massa nominal tanpa aksesori dan tidak dipakai lagi. Firmware tidak menyimpan massa acuan; massa selalu diketik saat kalibrasi. Ponsel cukup untuk mencoba alur, tetapi akurasi tetap perlu diperiksa dengan beberapa beban terukur.
 
-1. Pasang load cell dan platform secara mekanik, lalu nyalakan ESP32. Biarkan menyala **3–5 menit** sebelum TARE dan CAL. Pada uji 26 Oktober 2026, raw kosong masih bergeser sekitar 13.000 counts dalam 20 detik pertama setelah boot; kalibrasi pada fase ini menghasilkan faktor yang berbeda-beda ([`status-dan-uji.md`](status-dan-uji.md) bagian 3.1).
-2. **Kosongkan platform dari barang**. Platform tetap terpasang karena beratnya akan menjadi offset.
-3. Tunggu minimal 2 detik dan lihat raw sudah relatif diam, lalu kirim `TARE` atau tahan tombol TARE (GPIO25) 2 detik.
-4. Taruh ponsel acuan (207 g terukur). Tunggu minimal 2 detik sampai raw diam, lalu kirim `CAL 207`. Untuk beban terukur lain, gunakan massa sebenarnya dalam gram.
-5. Tunggu jendela terisi kembali. Pembacaan seharusnya mendekati `0.207 kg` dan akhirnya `stabil=ya`.
-6. Angkat beban kalibrasi. Tunggu pembacaan kosong stabil, lalu kirim `TARE` sekali lagi.
-7. Tunggu muncul `[SISTEM] Berat acuan siap`. Mulai pengujian scan barang.
+### 4.1 Wizard kalibrasi `C` (disarankan)
 
-Untuk beban kalibrasi berbeda, ganti angka pada `CAL`, contohnya `CAL 1000` untuk 1.000 g. Gunakan titik untuk desimal, misalnya `CAL 250.5`.
+1. Pasang load cell dan platform secara mekanik, lalu nyalakan ESP32. Biarkan menyala **3–5 menit** sebelum kalibrasi. Pada uji 26 Oktober 2026, raw kosong masih bergeser sekitar 13.000 counts dalam 20 detik pertama setelah boot; kalibrasi pada fase ini menghasilkan faktor yang berbeda-beda ([`status-dan-uji.md`](status-dan-uji.md) bagian 3.1).
+2. **Kosongkan platform dari barang**. Platform tetap terpasang karena beratnya akan menjadi titik nol.
+3. Ketik `C` di Serial Monitor, klik **C · Kalibrasi** di tab Konsol web, atau tahan tombol GPIO25 selama 2 detik. Firmware membunyikan 1 bip dan mencetak `[CAL] Langkah 1/3`.
+4. **Langkah 1:** lepas tangan dari platform. Begitu raw diam selama 0,7 detik, titik nol disimpan dan terdengar 1 tik (`CAL_ZERO_OK`).
+5. **Langkah 2:** taruh beban acuan, misalnya ponsel acuan 207 g, lalu lepas tangan. Begitu raw berubah jelas dari titik nol dan diam lagi, terdengar 2 tik (`CAL_LOAD_OK`).
+6. **Langkah 3:** ketik massa beban acuan dalam gram, misalnya `207`, lalu Enter (atau isi kotak **MASSA (g)** di web). Faktor dihitung, disimpan ke NVS, dan terdengar 1 bip panjang (`CALIBRATION_OK`).
+7. Pembacaan langsung mendekati massa acuan tanpa TARE ulang, karena titik nol dari langkah 1 dipakai sebagai offset. Angkat beban acuan; mengangkatnya tidak memicu alarm `WEIGHT_CHANGED_UNPAIRED`.
+8. Tunggu muncul `[SISTEM] Berat acuan siap`. Mulai pengujian scan barang.
+
+Ketik `X` (atau **Batal (X)** di web) untuk membatalkan. Wizard juga batal sendiri bila satu langkah tidak maju selama 60 detik, atau bila HX711 putus/saturasi (`CAL_ABORTED`, 3 bip cepat). Pada batal karena `X` atau timeout, faktor dan titik nol lama dipulihkan. Selama wizard berjalan, `T`, `CAL <gram>`, scan barang, dan event berat ditolak atau ditunda. Massa di bawah 10 g ditolak karena kemungkinan salah satuan (misalnya `0.207` yang dimaksud kilogram); wizard tetap menunggu di langkah 3.
+
+Batasan: wizard menganggap platform kosong pada langkah 1, sama seperti TARE. Beban acuan harus mengubah raw minimal 25.000 counts (sekitar 50 g pada faktor Oktober) agar terdeteksi di langkah 2. Ambang diam tanpa faktor lama (2.500 counts) dan ambang beban ini adalah nilai awal yang belum diukur ulang ([`firmware.md`](firmware.md) bagian 5).
+
+### 4.2 Cara lama: `T` lalu `CAL <gram>`
+
+1. Kosongkan platform, tunggu raw diam, lalu kirim `T` (atau klik pendek tombol GPIO25).
+2. Taruh beban acuan, tunggu minimal 2 detik sampai raw diam, lalu kirim `CAL 207` (atau massa beban terukur lain dalam gram).
+3. Pembacaan mendekati massa acuan. Angkat beban; mengangkatnya tidak memicu alarm.
+
+Gunakan titik untuk desimal, misalnya `CAL 250.5`. `CAL` ditolak bila belum `T`, masih ada scan menunggu, atau beban belum diam.
+
+### 4.3 Rumus dan catatan
 
 Rumus yang digunakan:
 
@@ -156,17 +181,22 @@ Sistem tidak mengetahui apakah platform benar-benar kosong. Perintah `TARE`, ter
 
 | Perintah | Hasil |
 | --- | --- |
-| `HELP` | Menampilkan bantuan |
-| `STATUS` | Mencetak satu payload status saat ini |
-| `TARE` | Menetapkan nol platform kosong dari jendela raw terbaru |
-| `CAL 207` | Menghitung dan menyimpan faktor dengan ponsel acuan 207 g; ganti angkanya untuk beban terukur lain |
-| `RX PING` | Simulasi menerima PING dari ESP utama, lalu mencetak PONG |
-| `RX GET_STATUS` | Simulasi permintaan data dari ESP utama |
-| `RX TARE` | Simulasi perintah TARE dari ESP utama |
-| Tombol GPIO25 ditahan 2 detik | TARE fisik dengan syarat yang sama seperti `TARE`; ditolak = 3 bip cepat |
-| `RFID` | Menginisialisasi ulang RC522 dan mencetak hasil validasi: chip, tes tulis-baca SPI, antena, gain. Hanya dari Serial Monitor lokal |
+Huruf besar dan kecil diperlakukan sama (`t` = `T`, `rx t` = `RX T`). Nama panjang tetap diterima sebagai alias.
 
-`RX` adalah awalan simulasi, bukan data yang benar-benar diterima lewat radio. Perintah yang terlalu panjang dibuang sebagai satu baris; parser tidak mengeksekusi potongan akhirnya. `TARE` dan `CAL` ditolak selama masih ada scan menunggu perubahan berat.
+| Perintah | Alias | Hasil | Lewat `RX` |
+| --- | --- | --- | --- |
+| `H` | `HELP` | Menampilkan bantuan | Tidak |
+| `S` | `STATUS`, `GET_STATUS` | Mencetak satu payload `STATUS` | Ya (`RX S`) |
+| `T` | `TARE` | Menetapkan nol platform kosong dari jendela raw terbaru | Ya (`RX T`) |
+| `C` | — | Memulai wizard kalibrasi (bagian 4.1) | Tidak |
+| `X` | — | Membatalkan wizard kalibrasi | Tidak |
+| angka, mis. `207` | — | Massa beban acuan dalam gram; hanya pada langkah 3 wizard | Tidak |
+| `R` | `RFID` | Menginisialisasi ulang RC522 dan mencetak hasil validasi: chip, tes tulis-baca SPI, antena, gain | Tidak |
+| `CAL <gram>` | — | Kalibrasi cara lama setelah `T` (bagian 4.2) | Tidak |
+| `PING` | — | Mencetak payload `PONG` | Ya (`RX PING`) |
+| Tombol GPIO25 | — | Klik pendek = TARE; tahan 2 detik = wizard kalibrasi (bagian 2.5) | — |
+
+`RX` adalah awalan simulasi perintah dari ESP utama, bukan data yang benar-benar diterima lewat radio. Perintah yang terlalu panjang dibuang sebagai satu baris; parser tidak mengeksekusi potongan akhirnya. `T`, `C`, dan `CAL` ditolak selama masih ada scan menunggu perubahan berat. Selama wizard berjalan, hanya `H`, `S`, `R`, `X`, `PING`, dan angka massa (langkah 3) yang dilayani.
 
 ## Referensi teknis
 

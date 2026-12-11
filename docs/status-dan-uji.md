@@ -15,20 +15,22 @@ Diperbarui 11 Desember 2026.
 
 | Komponen | Status | Tanggal | Bukti dan catatan |
 | --- | --- | --- | --- |
-| Build firmware `esp32doit-devkit-v1` | Build berhasil | 11 Des 2026 | `pio run`: RAM 6,7%, flash 23,7% |
-| Tes host firmware | Lulus tes host | 11 Des 2026 | `python test/host/run.py`: 22 skenario lulus |
-| Unit test web | Lulus unit test | 11 Des 2026 | `cd web && npm test`: 165 tes lulus, termasuk tes flow Node-RED |
+| Build firmware `esp32doit-devkit-v1` | Build berhasil | 11 Des 2026 | `pio run`: RAM 6,7%, flash 23,9% (setelah wizard kalibrasi) |
+| Tes host firmware | Lulus tes host | 11 Des 2026 | `python test/host/run.py`: 28 skenario lulus |
+| Unit test web | Lulus unit test | 11 Des 2026 | `cd web && npm test`: 182 tes lulus, termasuk tes flow Node-RED dan wizard di simulator |
 | RC522: baca UID | Diuji di hardware | 26–27 Okt 2026 | Jurnal 3.1 no. 2, `VersionReg=0xB2`. Pustaka MFRC522 1.4.12 tidak memetakan 0xB2 (FM17522 = 0x88), jadi identitas chip belum diketahui; sebut "modul kompatibel RC522". Jarak baca belum diukur. 11 Des: `VersionReg=0xEE` dan tes tulis-baca SPI gagal (jurnal 3.2 no. 8) |
 | RC522: cek SPI berkala, `RFID_OFFLINE`, `RFID_INVALID`, perintah `RFID` | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Skenario RFID di `test/host/` |
 | HX711 + load cell: sampel, TARE, CAL, saturasi | Diuji di hardware dengan pin lama (DOUT GPIO15, SCK GPIO4) | 26–27 Okt 2026 | Jurnal 3.1 |
 | HX711 di DOUT GPIO32, SCK GPIO33 | Tidak berfungsi | 11 Des 2026 | Log setelah upload ulang: raw tetap 0 dengan `hx711_online: true` (jurnal 3.2 no. 7). Pagi harinya pemilik melaporkan berfungsi |
 | Filter median-3, kompensasi drift, auto-zero | Lulus tes host; belum diuji di hardware | 27 Okt 2026 | Jalankan uji "Drift kosong" dan "Drift berbeban" (bagian 2) |
 | Deteksi raw HX711 nol atau konstan | Belum diimplementasikan | — | Firmware hanya mendeteksi timeout dan saturasi; raw 0 dengan `hx711_online: true` lolos (jurnal 3.2 no. 1) |
-| Kalibrasi | Perlu diulang | 11 Des 2026 | Faktor terakhir yang tercatat −483,69 counts/g (Oktober, `CAL 174` saat titik nol masih bergeser). Ponsel acuan kini 207 g terukur. Linearitas 3–5 titik belum diuji |
+| Kalibrasi | Perlu diulang | 11 Des 2026 | Faktor terakhir yang tercatat −483,69 counts/g (Oktober, `CAL 174` saat titik nol masih bergeser). Ponsel acuan kini 207 g terukur; kalibrasi ulang memakai wizard `C`. Linearitas 3–5 titik belum diuji |
 | Load cell | Belum diketahui | — | Model dan kapasitas belum dicatat |
 | LED GPIO27 + buzzer GPIO13 | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Jenis buzzer (aktif/pasif) belum dikonfirmasi; PWM 2 kHz membunyikan keduanya |
-| Tombol TARE GPIO25 | Lulus tes host; belum diuji di hardware | 11 Des 2026 | — |
+| Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Skenario `tare_button`, `cal_button` |
+| Wizard kalibrasi `C`, event `CAL_*`, perintah inisial dan huruf kecil | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Skenario `cal_wizard*`, `command_aliases`. Ambang `CAL_RAW_QUIET_COUNTS` (2.500) dan `CAL_LOAD_MIN_COUNTS` (25.000) belum diukur di hardware |
 | TX/RX ke ESP32-S3 koordinator (UART) | Belum diimplementasikan | — | Masih placeholder Serial ([`firmware.md`](firmware.md) bagian 6) |
+| Konsol ringkas dan panel wizard web | Lulus Playwright (mode demo) | 11 Des 2026 | 66/66 pemeriksaan pada `index.html` dan `monitor.html`, 1366 px dan 390 px, tanpa error console. Belum dengan ESP32 fisik |
 | Dashboard web `index.html` dan `monitor.html` | Lulus Playwright (mode demo) | 30 Nov 2026 | Data ESP32 asli pernah tampil lewat bridge COM7 dalam mode baca saja (30 Nov). Web Serial langsung ke ESP32 dan perilaku reset CP210x/CH340 belum diuji. Ekspor CSV di Excel (T12) belum dicek |
 | Dashboard Node-RED | Lulus Playwright (bridge demo) | 30 Nov 2026 | Belum dengan ESP32 fisik. Endpoint tanpa autentikasi |
 
@@ -53,7 +55,11 @@ Diperbarui 11 Desember 2026.
 | Reader putus | Lepas kabel MISO RC522 saat berjalan, lalu sambung lagi | Satu `RFID_OFFLINE` dalam ±2 detik; setelah tersambung, reader diinisialisasi ulang otomatis |
 | UID acak | Dekatkan HP ber-NFC ke reader | `RFID_INVALID` dengan alasan UID acak; UID tidak menjadi scan aktif |
 | Pola indikator | Picu setiap event pada tabel [`panduan-hardware.md`](panduan-hardware.md) bagian 2.4 | Pola LED dan buzzer sesuai tabel; tanpa event, LED mengikuti status |
-| Tombol TARE | Platform kosong, tahan tombol 2 detik; ulangi dengan tekan pendek | `TARE_OK` lalu tik sistem siap; tekan pendek tidak memicu TARE |
+| Tombol klik pendek | Platform kosong, klik tombol GPIO25 lalu lepas | `TARE_OK` setelah dilepas, lalu tik sistem siap |
+| Tombol tahan | Tahan tombol GPIO25 2 detik | 1 bip dan `CAL_STARTED` selagi ditahan; melepas tombol tidak menjalankan TARE |
+| Wizard kalibrasi | Platform kosong, `C`; tunggu tik; taruh beban acuan terukur; tunggu 2 tik; ketik massanya | Urutan `CAL_STARTED`, `CAL_ZERO_OK`, `CAL_LOAD_OK`, `CALIBRATION_OK`; berat mendekati massa acuan tanpa TARE ulang; mengangkat beban tidak memicu `WEIGHT_CHANGED_UNPAIRED`. Catat apakah ambang 2.500/25.000 counts cocok dengan noise nyata |
+| Wizard batal | `C`, lalu `X`; ulangi dan diamkan 60 detik di langkah 2 | `CAL_ABORTED` dan 3 bip cepat; berat kembali valid dengan faktor lama |
+| Perintah inisial | Ketik `s`, `t`, `rx t`, `h` | Sama dengan `STATUS`, `TARE`, `RX TARE`, `HELP` |
 
 Jika HX711 tidak memberikan sampel, berat dibuat tidak valid dan pending scan dibatalkan. Setelah koneksi sensor pulih, kosongkan platform dan lakukan TARE ulang. Deteksi timeout ini tidak membuktikan bahwa seluruh kerusakan sensor akan terdeteksi; misalnya, nilai raw yang salah tetapi terus berubah tetap perlu diperiksa lewat uji massa.
 

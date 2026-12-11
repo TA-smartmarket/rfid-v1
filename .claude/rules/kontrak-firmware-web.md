@@ -13,6 +13,7 @@ Web tidak memiliki protokol sendiri. Dashboard, bridge, dan Node-RED membaca bar
 
 - Baris yang diawali `{` adalah satu payload JSON (field dan event ada di `docs/firmware.md` bagian 4). `validatePayload()` di `web/js/protocol.js` mewajibkan `device_id`, `event`, dan `seq` bilangan bulat ≥ 0; `uid` bernilai null atau hex 2–20 karakter; `weight_g` dan `delta_g` bernilai null atau angka; `ITEM_ADDED`/`ITEM_REMOVED` wajib memiliki `uid` dan `delta_g`.
 - Nama event dikenali lewat `KNOWN_EVENTS` di `web/js/protocol.js`.
+- Perintah: firmware mengubah baris ke huruf besar; inisial `H`/`S`/`T`/`C`/`X`/`R` dan nama panjang sama-sama diterima. Simulator `demo.js` harus meniru aturan yang sama, termasuk wizard kalibrasi dan perintah yang ditolak selama wizard.
 - Baris yang diawali `[SENSOR]` dibaca per field dengan regex: `raw=`, `berat=<kg> kg`, `noise_pp=<kg> kg`, `stabil=ya|tidak`, dan `scan_pending=ya|tidak`. Berat dicetak dalam kilogram tiga desimal, lalu web mengubahnya ke gram.
 - Baris yang diawali `SMART MARKET` adalah banner boot dan menandai restart ESP32.
 - Log `[CAL OK] Faktor=<angka> counts/g` dibaca untuk mengambil faktor kalibrasi.
@@ -27,6 +28,7 @@ Mengubah payload JSON, nama event, log `[SENSOR]`, banner `SMART MARKET`, atau l
 - `web/js/sources/demo.js`: simulator harus mencetak format yang sama dengan firmware.
 - `web/tools/bridge/nodered.mjs` dan `web/nodered/build-flow.mjs` (lalu jalankan `node build-flow.mjs`), bila field atau event yang diteruskan ke Node-RED berubah.
 - Tabel payload dan event di `docs/firmware.md` bagian 4.
+- `web/js/console-format.js` (level warna dan detail per event) dan, untuk event wizard `CAL_*`, `web/js/cal-wizard.js`.
 
 Event baru yang perlu berbunyi juga harus masuk tabel `EVENT_INDICATORS` di firmware dan tabel pola di `docs/panduan-hardware.md` bagian 2.4.
 

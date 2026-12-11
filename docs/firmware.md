@@ -12,7 +12,7 @@ Satu **ESP32 sensor** membaca UID tag melalui RC522 serta berat melalui HX711. H
 | --- | --- |
 | Pembacaan RFID | UID tag kompatibel RC522 melalui SPI |
 | Pembacaan load cell | Sampel HX711 channel A, gain 128 |
-| Kalibrasi dan nol berat | Perintah `CAL` dan `TARE` |
+| Kalibrasi dan nol berat | Wizard kalibrasi `C` (bagian 3.1), `T`/`TARE`, `CAL <gram>`, dan tombol GPIO25 |
 | Filter berat | Median-3 pembuang glitch, rata-rata 10 sampel, pemeriksaan kestabilan, kompensasi drift lambat, dan auto-zero |
 | Pemasangan UID dengan perubahan berat | Satu scan, lalu satu perubahan beban |
 | TX ke ESP utama | Cetak payload JSON dan pesan transfer simulasi |
@@ -31,14 +31,35 @@ Urutan layanan di `loop()`:
 
 1. `serviceIndicators()`: pola LED/buzzer per event dan status kedip.
 2. `serviceHx711()`: satu sampel HX711, cek saturasi, median-3, jendela rata-rata, dan kestabilan.
-3. `serviceWeightEvents()`: timeout scan, berat acuan, event perubahan berat, dan kompensasi drift. Dijalankan sebelum scan baru agar perubahan lama dilaporkan lebih dulu.
-4. `serviceSerial()`: perintah Serial dan RX simulasi.
-5. `serviceTareButton()`: tombol TARE GPIO25.
-6. `serviceRfidHealth()`: cek koneksi RC522 setiap 2 detik.
-7. `serviceRfid()`: polling tag dan validasi UID.
-8. `servicePeriodicOutput()`: log `[SENSOR]` tiap detik dan `TELEMETRY` tiap 5 detik.
+3. `serviceCalWizard()`: langkah otomatis wizard kalibrasi (bagian 3.1) dan timeout 60 detik per langkah.
+4. `serviceWeightEvents()`: timeout scan, berat acuan, event perubahan berat, dan kompensasi drift. Dijalankan sebelum scan baru agar perubahan lama dilaporkan lebih dulu. Tidak berjalan selama wizard aktif.
+5. `serviceSerial()`: perintah Serial dan RX simulasi. Baris dipangkas dan diubah ke huruf besar sebelum diproses.
+6. `serviceTareButton()`: tombol GPIO25 (klik pendek = TARE, tahan 2 detik = wizard).
+7. `serviceRfidHealth()`: cek koneksi RC522 setiap 2 detik.
+8. `serviceRfid()`: polling tag dan validasi UID.
+9. `servicePeriodicOutput()`: log `[SENSOR]` tiap detik dan `TELEMETRY` tiap 5 detik.
 
-## 3. Menentukan barang masuk atau keluar
+## 3. Kalibrasi dan menentukan barang masuk atau keluar
+
+### 3.1 Wizard kalibrasi
+
+Desain lengkap ada di `docs/superpowers/specs/2026-12-11-kalibrasi-wizard-design.md`; langkah pemakaian ada di [`panduan-hardware.md`](panduan-hardware.md) bagian 4.1.
+
+```text
+IDLE --C / tahan tombol 2 dtk--> KOSONG --raw diam 0,7 dtk--> BEBAN --raw berubah jelas dan diam--> MASSA --angka valid--> IDLE
+                                    \____________ X, 60 dtk tanpa kemajuan, gangguan HX711 ____________/  -> CAL_ABORTED
+```
+
+- **Syarat mulai:** tidak ada scan menunggu, HX711 online dan tidak saturasi, jendela 10 sampel penuh. Bila tidak terpenuhi: log `[CAL DITOLAK]` dan pola peringatan, tanpa event.
+- **Saat mulai:** offset dan status `tared` disimpan sebagai cadangan, lalu `tared = false`; berat tidak valid selama wizard.
+- **Kriteria diam:** `rawRange / |faktor| ≤ STABLE_BAND_G` bila faktor lama ada, selain itu `rawRange ≤ CAL_RAW_QUIET_COUNTS`; harus terpenuhi selama `STABLE_HOLD_MS`.
+- **Beban terdeteksi:** `|rawMean − nol| ≥ max(10 × rawRange, CAL_LOAD_MIN_COUNTS)` dan diam.
+- **Massa:** angka finite ≥ `CAL_MIN_MASS_G`. `faktor = (raw beban − nol) / massa`, divalidasi seperti `CAL <gram>`. Berhasil: faktor disimpan ke NVS, `rawOffset = nol`, `tared = true`.
+- **Selama wizard:** tanpa event berat, drift, maupun auto-zero; scan mendapat `RFID_SCAN_UNVERIFIED`; `T`, `C`, `CAL`, dan `RX T` ditolak; tombol GPIO25 diabaikan.
+- **Batal:** `X`, timeout, atau faktor tidak valid memulihkan offset dan `tared`; `HX711_TIMEOUT`/`HX711_SATURATION` membatalkan tanpa pemulihan karena sensor memang perlu nol ulang.
+- **Setelah kalibrasi atau batal (`calLoadOnPlatform`):** perubahan berat tanpa scan diserap ke berat acuan tanpa event sampai platform kembali kosong (|berat| < 20 g), agar mengangkat beban acuan tidak memicu `WEIGHT_CHANGED_UNPAIRED`. Scan yang menunggu tetap dipasangkan seperti biasa. Penanda ini juga hilang saat TARE.
+
+### 3.2 Barang masuk atau keluar
 
 Untuk prototipe RC522, gunakan urutan berikut:
 
@@ -132,7 +153,11 @@ Setelah barang 250 g dimasukkan dan pembacaan stabil:
 | `HX711_SATURATION` | Raw mencapai batas ADC pada 3 sampel berturut-turut; berat tidak valid, scan dibatalkan, periksa wiring/beban. Dilaporkan sekali per kejadian; dianggap pulih setelah 10 sampel normal berturut-turut, lalu TARE ulang |
 | `TELEMETRY` | Snapshot otomatis setiap 5 detik, termasuk saat sensor belum siap |
 | `STATUS` / `PONG` | Respons terhadap perintah serial atau RX simulasi |
-| `TARE_OK` / `CALIBRATION_OK` | Perintah selesai; tunggu jendela baru terisi sebelum scan |
+| `TARE_OK` / `CALIBRATION_OK` | Perintah selesai; tunggu jendela baru terisi sebelum scan. `CALIBRATION_OK` dihasilkan wizard maupun `CAL <gram>` |
+| `CAL_STARTED` | Wizard kalibrasi dimulai; langkah 1 (kosongkan platform). `weight_g` bernilai `null` selama wizard |
+| `CAL_ZERO_OK` | Titik nol tersimpan; langkah 2 (taruh beban acuan) |
+| `CAL_LOAD_OK` | Raw berbeban tersimpan; langkah 3 (ketik massa dalam gram) |
+| `CAL_ABORTED` | Wizard batal; alasan di log `[CAL] Dibatalkan: ...`. Faktor lama tetap dipakai |
 
 Satu baris JSON adalah satu payload. Baris log seperti `[SENSOR]` dan `[TX-SIMULASI]` dipakai untuk manusia. Ketika komunikasi asli ditambahkan, kirim payload JSON atau struktur datanya tanpa mencampur baris log.
 
@@ -148,7 +173,11 @@ Satu baris JSON adalah satu payload. Baris log seperti `[SENSOR]` dan `[TX-SIMUL
 | `HX_TIMEOUT_MS` | 1.500 ms | Batas tidak ada sampel baru |
 | `RFID_COOLDOWN_MS` | 1.200 ms | Mengurangi scan ulang UID yang sama dalam waktu dekat |
 | `RFID_HEALTH_MS` | 2.000 ms | Interval cek koneksi RC522 dan status antena |
-| `TARE_HOLD_MS` | 2.000 ms | Lama tombol TARE harus ditahan |
+| `CAL_HOLD_MS` | 2.000 ms | Lama tombol ditahan untuk memulai wizard; lebih singkat = TARE saat dilepas |
+| `CAL_STEP_TIMEOUT_MS` | 60.000 ms | Wizard batal bila satu langkah tidak maju |
+| `CAL_RAW_QUIET_COUNTS` | 2.500 counts | Kriteria diam wizard bila faktor belum ada. Nilai awal dari noise diam 1–3 g pada faktor −480 s.d. −570 counts/g (uji Oktober); belum diukur ulang |
+| `CAL_LOAD_MIN_COUNTS` | 25.000 counts | Perubahan raw minimum agar beban acuan terdeteksi (sekitar 50 g pada faktor Oktober); belum diukur ulang |
+| `CAL_MIN_MASS_G` | 10 g | Massa acuan minimum; menolak salah satuan seperti `0.207` |
 | `BUTTON_DEBOUNCE_MS` | 30 ms | Pembacaan tombol harus stabil selama ini sebelum dianggap berubah |
 | `LOG_INTERVAL_MS` | 1.000 ms | Interval log sensor agar Serial Monitor terbaca |
 | `TX_INTERVAL_MS` | 5.000 ms | Interval telemetry simulasi |

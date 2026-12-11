@@ -35,7 +35,7 @@ node bridge.mjs --port COMx --lan         # dapat dibuka dari perangkat lain; pe
 node bridge.mjs --port COMx --nodered https://nodered.103-155-224-184.sslip.io
 ```
 
-Perintah firmware di Serial Monitor: `HELP`, `STATUS`, `TARE`, `CAL <gram>`, `RFID`, serta `RX PING`, `RX GET_STATUS`, dan `RX TARE`. Rinciannya ada di `docs/panduan-hardware.md` bagian 5.
+Perintah firmware di Serial Monitor (huruf besar/kecil sama): `H` bantuan, `S` status, `T` TARE, `C` wizard kalibrasi, `X` batal wizard, `R` cek RC522, angka massa (gram) di langkah 3 wizard, serta `RX PING`, `RX S`, dan `RX T`. Nama panjang (`HELP`, `STATUS`, `TARE`, `RFID`, `CAL <gram>`) tetap diterima. Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard. Rinciannya ada di `docs/panduan-hardware.md` bagian 4–5.
 
 ## Pin
 
@@ -47,7 +47,7 @@ Sumber kebenaran pin adalah konstanta di `src/main.cpp` baris 12–26. Ringkasan
 | HX711 | DOUT 32, SCK 33 |
 | LED | 27, lewat resistor 330 Ω |
 | Buzzer | 13, lewat driver transistor |
-| Tombol TARE | 25 ke GND, pull-up internal |
+| Tombol TARE/kalibrasi | 25 ke GND, pull-up internal |
 
 Pin lama (HX711 di DOUT 15 dan SCK 4, LED di 25, buzzer di 26) hanya ada di `docs/CHANGELOG.md` dan di commit lama. GPIO25 kini dipakai tombol TARE.
 
@@ -55,7 +55,7 @@ Pin lama (HX711 di DOUT 15 dan SCK 4, LED di 25, buzzer di 26) hanya ada di `doc
 
 - **Library HX711 bogde 0.7.5:** panggil `begin(DT, SCK)`. Argumen ketiga adalah gain, sehingga `begin(DT, SCK, true)` membuat pembacaan membeku.
 - **Core ESP32 2.0.17:** panggil `ledcSetup()` sebelum `ledcAttachPin()`. Urutan terbalik memunculkan error `LEDC is not initialized`.
-- **TARE wajib di platform kosong setiap boot.** Offset TARE tidak disimpan, sedangkan faktor kalibrasi disimpan di NVS (`Preferences`, namespace `trolley_sensor`, kunci `factor`). Firmware tidak dapat mengetahui apakah platform benar-benar kosong.
+- **TARE wajib di platform kosong setiap boot** (`T` atau klik pendek tombol). Offset TARE tidak disimpan, sedangkan faktor kalibrasi disimpan di NVS (`Preferences`, namespace `trolley_sensor`, kunci `factor`). Firmware tidak dapat mengetahui apakah platform benar-benar kosong.
 - **Indikator lokal:** saat transport asli menggantikan isi `sendToServerPlaceholder()`, pertahankan pemanggilan `playEventIndicator()` di awal fungsi itu.
 - **Kode tempelan dari aplikasi chat** pernah kehilangan semua operator `||` dan membawa pin lama. Pulihkan `src/main.cpp` dari git, bukan dari tempelan.
 - **Reset loop `rst:0x3 (SW_RESET)`** tepat setelah `entry 0x400805e4`, tanpa satu baris pun dari firmware, berarti bootloader menolak app di flash, misalnya karena upload terpotong. Tutup semua Serial Monitor dan dashboard, lalu upload ulang.

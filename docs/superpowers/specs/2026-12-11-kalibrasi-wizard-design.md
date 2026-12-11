@@ -1,6 +1,6 @@
 # Desain: kalibrasi terpandu, perintah inisial, dan konsol web ringkas
 
-Dibuat 11 Desember 2026 dari sesi brainstorming (sub-proyek A). Status: desain disetujui pemilik, belum diimplementasikan.
+Dibuat 11 Desember 2026 dari sesi brainstorming (sub-proyek A). Status per 11 Desember 2026: diimplementasikan (commit `7a38a71` firmware, `8d0301c` web); lulus tes host dan Playwright, belum diuji di hardware. Rencana: `tasks/2026-12-11-kalibrasi-wizard/`. Tambahan saat implementasi: lihat bagian 10.
 
 ## 1. Latar belakang
 
@@ -142,7 +142,7 @@ Modul murni baru `web/js/console-format.js` dipakai kedua halaman. Masukannya ba
 13:05:24  #148  RFID_SCAN    04AB12CD · 0.000 kg
 13:05:27  #149  ITEM_ADDED   04AB12CD · +0.250 kg → 0.250 kg
 13:05:30  >     T
-13:05:30        *** [TARE OK] Offset=227589 counts. Tunggu pembacaan stabil lagi. ***
+13:05:30        [TARE OK] Offset=227589 counts. Tunggu pembacaan stabil lagi.
 13:05:41  #150  CAL_ZERO_OK  langkah 2/3 · taruh beban acuan
 ```
 
@@ -227,3 +227,10 @@ Di tab Konsol `index.html` dan kartu konsol `monitor.html`:
 | `CAL_RAW_QUIET_COUNTS` dan `CAL_LOAD_MIN_COUNTS` belum diukur ulang | Nilai tuning; dicatat di `docs/firmware.md` dan diukur saat HX711 berfungsi |
 | Pengguna mengetik massa dalam kilogram | Ditolak oleh `CAL_MIN_MASS_G` (10 g) |
 | Web tersambung di tengah wizard tidak mengetahui langkahnya | Bridge mengirim ulang riwayat event; Web Serial langsung kembali idle lewat pengaman 65 detik, dan firmware tetap menjaga wizard |
+
+## 10. Tambahan saat implementasi
+
+- **Beban acuan diangkat tanpa alarm (`calLoadOnPlatform`).** Spec tidak membahas apa yang terjadi saat beban acuan diangkat setelah kalibrasi; tanpa penanganan, firmware melaporkan `WEIGHT_CHANGED_UNPAIRED` (alarm 3 bip panjang). Setelah `CALIBRATION_OK` (wizard maupun `CAL <gram>`) dan setelah wizard batal dengan pemulihan, perubahan berat tanpa scan diserap ke berat acuan tanpa event sampai platform kembali kosong (|berat| < 20 g). Scan yang menunggu tetap dipasangkan normal; TARE menghapus penanda ini.
+- **Konsol web membuang penanda `*** ... ***`** dari baris log firmware agar lebih mudah dibaca; baris aslinya tetap ada di Serial.
+- **Renderer DOM bersama** (`web/js/console-view.js`, `web/css/console.css`) dipakai kedua halaman, selain modul murni yang direncanakan.
+- **`R`/`RFID` di simulator demo** mencetak hasil validasi tiruan; sebelumnya perintah itu tidak dikenal di mode demo.
