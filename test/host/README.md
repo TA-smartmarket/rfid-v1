@@ -7,7 +7,8 @@ python test/host/run.py
 ```
 
 Runner mengompilasi `src/main.cpp` yang sebenarnya dengan pengganti API Arduino,
-HX711, MFRC522, SPI, dan Preferences. Setiap skenario berjalan di proses baru.
+HX711, MFRC522, SPI, dan Preferences. Daftar skenario ada di variabel `scenarios`
+pada `run.py` (22 skenario per 11 Desember 2026). Setiap skenario berjalan di proses baru.
 Semua file hasil kompilasi dibuat di direktori sementara dan dibersihkan otomatis.
 Output JSON diperiksa agar tetap valid serta berlabel simulasi dan belum terkirim.
 
@@ -33,4 +34,5 @@ yang melewati batas uint32 millis.
 
 Build target nyata: `pio run`. Tes host tidak menguji timing listrik, SPI fisik,
 flash NVS nyata, mounting load cell, atau akurasi berat. Urutan pengujian hardware
-dan wiring ada di `CODEX.md`.
+ada di `docs/status-dan-uji.md` bagian 2, dan wiring ada di `docs/panduan-hardware.md`
+bagian 2.

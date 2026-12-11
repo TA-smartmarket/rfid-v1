@@ -1,0 +1,69 @@
+# Riwayat perubahan
+
+Riwayat node sensor dan dashboard web, diurutkan dari yang terlama. Status terkini ada di [`status-dan-uji.md`](status-dan-uji.md). Angka tes di setiap entri adalah angka pada saat itu. Pin yang sudah tidak dipakai untuk fungsi tersebut ditandai **(pin lama)**.
+
+## 14 Oktober 2026
+
+- Dokumen awal: prototipe pembacaan RC522 + HX711 dengan satu ESP32 dan simulasi komunikasi dua arah lewat Serial Monitor.
+
+## 15 Oktober 2026
+
+- Kode aktif ada di `src/main.cpp` dan konfigurasi di `platformio.ini`.
+- Tampilan Serial Monitor memakai kilogram dengan tiga desimal; perintah `CAL` serta payload `weight_g`/`delta_g` tetap memakai gram.
+- Petunjuk kalibrasi sementara memakai iPhone 13 dengan massa nominal 174 g (diganti massa terukur 207 g pada 11 Desember).
+- Faktor kalibrasi disimpan di NVS jika penulisan berhasil; TARE tetap wajib setiap boot. Deteksi saturasi HX711 dari program validasi dipertahankan.
+
+## 16 Oktober 2026 (commit `8117966`)
+
+- LED GPIO25 **(pin lama)** dan buzzer GPIO26 **(pin lama)** menyala 300 ms saat `ITEM_ADDED`.
+- Inisialisasi PWM buzzer diperbaiki untuk mengatasi error LEDC.
+- Log TARE, CAL, RFID, dan `ITEM_ADDED` diberi pembatas `***`.
+- Verifikasi: build ESP32 berhasil dan 15 skenario tes host lulus.
+
+## 22 Oktober 2026
+
+- Diagram arsitektur `docs/arsitektur.md` dan `docs/arsitektur.drawio`.
+- PR #1 dari branch `rfid-loadcell` di-merge ke `main` (commit `ce7c22d`).
+
+## 26–27 Oktober 2026
+
+- Uji hardware pertama; jurnalnya ada di [`status-dan-uji.md`](status-dan-uji.md) bagian 3.1.
+- Firmware ditambah filter median-3 untuk membuang sampel glitch, konfirmasi saturasi 3 sampel berturut-turut beserta pemulihan 10 sampel, kompensasi drift lambat pada berat acuan, dan auto-zero saat platform kosong.
+- Tabel wiring HX711 disesuaikan dengan pin di kode saat itu: DOUT GPIO15, SCK GPIO4 **(pin lama)**.
+- Verifikasi: build PlatformIO `esp32doit-devkit-v1` berhasil; 17 skenario host C++11 dengan mock Arduino/driver lulus. Cakupannya startup/UID hingga 10 byte, faktor tersimpan saat boot, RFID offline, barang masuk/keluar, ambang perubahan tanpa tag, scan kedua/duplikat/timeout, pemulihan HX711, perintah RX/input invalid/input panjang, tampilan kg/noise, saturasi, kegagalan penyimpanan, perputaran `millis()`, indikator LED/buzzer, glitch satu sampel −6.455.880 counts, serta drift +30 g dalam 300 detik pada platform kosong dan berbeban. Filter baru belum diuji di hardware. Perubahan ini baru di-commit pada 30 November (`d5b1b5c`).
+
+## 29 Oktober 2026
+
+- Dashboard web 3D realtime di folder `web/` dengan sumber data Web Serial, mode demo, dan bridge WebSocket. Dashboard membaca keluaran Serial firmware, sehingga firmware tidak diubah.
+- Verifikasi: 46 unit test Node lulus (parser, keranjang, katalog, tata letak bola, penempatan label, ekspor CSV, dan integrasi simulator 20 menit dengan 4 seed). Playwright + Chrome lokal tanpa error console untuk mode demo, 14 barang, dialog katalog, persistensi, multi-troli, ekspor CSV, struk, mode kiosk, Web Serial dengan port tiruan, dan bridge demo dengan dua klien. Belum diuji dengan ESP32 fisik.
+
+## 26 November 2026
+
+- Spec dan rencana monitor sensor `web/monitor.html` (`docs/superpowers/specs/2026-11-26-monitor-sensor-design.md`, `tasks/`). T1–T12 diselesaikan sesudahnya; titik cek B di `tasks/todo.md` mencatat 148 unit test lulus.
+
+## 30 November 2026 (commit `2daa299`)
+
+- `index.html` memuat grafik berat/raw/noise dan tab **Sesi uji** dari monitor sensor (`web/js/monitor/sensor-panel.js`, dipakai juga oleh `monitor.html`). Desain: `docs/arsip/2026-11-30-dashboard-gabungan-design.md`.
+- `index.html` memakai Monolith Design System seperti `monitor.html`: token di `web/vendor/monolith/`, tema gelap saja, ikon Lucide lokal, dan warna adegan 3D dibaca dari token. Label ditulis kapital langsung tanpa `text-transform`.
+- Bridge `--nodered` meneruskan payload JSON, log `[SENSOR]`, banner boot, dan katalog ke Node-RED tim. Flow dan Dashboard 2.0 ada di `web/nodered/`.
+- Verifikasi: 15 unit test Node-RED (total 163 saat itu); dashboard gabungan dan tampilan Monolith diverifikasi dengan 164 unit test. Playwright + Chrome tanpa error console untuk dashboard gabungan, tampilan Monolith (23 pemeriksaan), dan dashboard Node-RED dengan bridge demo.
+- Temuan: dashboard yang dibuka sebagai klien baca saja ke bridge (COM7) menampilkan data ESP32 asli dengan `raw=0` di semua log, saat HX711 masih di DOUT GPIO15 **(pin lama)**.
+
+## 2 Desember 2026 (commit `1a893c4`)
+
+- Pesan error saat port serial gagal dibuka diperjelas. Branch `dashboard-web` di-push ke GitHub.
+
+## 10 Desember 2026
+
+- HX711 dipindahkan dan disolder ke DOUT GPIO32 dan SCK GPIO33. Konstanta `HX_DOUT`/`HX_SCK` di firmware disesuaikan. Pin GND modul HX711 ternyata tidak tersambung ke pad dan disolder ulang ([`status-dan-uji.md`](status-dan-uji.md) bagian 3.2).
+- Pengujian HX711 di Arduino IDE memakai library bogde: argumen ketiga `begin()` adalah gain, sehingga `begin(DT, SCK, true)` membuat pembacaan membeku. Gunakan `begin(DT, SCK)`.
+
+## 11 Desember 2026 (commit `c3abdb1`, `2ab46bb`, `053e6b0`)
+
+- **Validasi RFID.** Saat boot dan setiap 2 detik, firmware membaca `VersionReg` lalu menguji tulis-baca SPI pada `ModWidthReg` (nilai asli dikembalikan). Reader yang putus dilaporkan sekali dengan `RFID_OFFLINE`; reader yang merespons lagi atau antenanya mati diinisialisasi ulang otomatis. UID yang panjangnya bukan 4/7/10 byte, berisi 00/FF semua, atau berupa UID acak 4 byte berawalan `08` ditolak dengan `RFID_INVALID`. Perintah `RFID` menginisialisasi ulang reader dan mencetak hasil validasi. Web mengenali kedua event baru. Verifikasi: 19 skenario host, 165 unit test web, build PlatformIO.
+- **Indikator.** LED pindah dari GPIO25 **(pin lama)** ke GPIO27, buzzer dari GPIO26 **(pin lama)** ke GPIO13. Setiap event dibedakan dengan pola nyala/mati dan prioritas; tanpa pola, LED menampilkan status sensor error/belum siap/siap. Verifikasi: 21 skenario host dan build PlatformIO.
+- **Tombol TARE fisik** di GPIO25 (ke GND, pull-up internal), memakai pin yang dilepas LED. Menahan tombol 2 detik menjalankan TARE sekali; TARE yang ditolak dibunyikan dengan pola peringatan. Perintah `TARE` dan `RX TARE` tetap ada dan memakai `tryTare()` dengan syarat yang sama. Verifikasi: 22 skenario host dan build PlatformIO.
+- Payload JSON tidak berubah. Ketiga fitur belum diuji di hardware.
+- Massa ponsel acuan kalibrasi ditetapkan 207 g (terukur), menggantikan nominal 174 g.
+- Dokumentasi dirapikan. `CLAUDE.md` dipangkas dari 1.228 menjadi 86 baris: salinan `src/main.cpp` dan paragraf "Pembaruan" dihapus, isinya dipindah ke `docs/panduan-hardware.md`, `docs/firmware.md`, `docs/status-dan-uji.md`, dan dokumen ini. Aturan kontrak firmware–web dan tampilan Monolith pindah ke `.claude/rules/`. `README.md` ditulis ulang, rujukan `CODEX.md` yang mati diperbaiki, dan `docs/arsitektur.md` mencatat keputusan UART ke ESP32-S3 serta jalur uji bridge → Node-RED. Rencana dashboard 29 Oktober dan spec dashboard gabungan dipindah ke `docs/arsip/`.
+- Upload yang terpotong membuat ESP32 reset terus (`rst:0x3`); setelah upload ulang, HX711 terbaca raw 0 dan RC522 gagal tes SPI ([`status-dan-uji.md`](status-dan-uji.md) bagian 3.2 no. 6–8).

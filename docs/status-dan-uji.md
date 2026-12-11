@@ -1,0 +1,98 @@
+# Status dan pengujian
+
+Satu-satunya tempat status node sensor. Perbarui tabel bagian 1 di tempat dan jangan menambah paragraf "Pembaruan". Riwayat perubahan dicatat di [`CHANGELOG.md`](CHANGELOG.md) dan di commit git.
+
+Tingkat verifikasi:
+
+- **Diuji di hardware**: dijalankan pada ESP32 dan sensor fisik, dengan log sebagai bukti.
+- **Lulus tes host/Playwright**: lulus tes host-mock (`test/host/`), unit test web, atau pemeriksaan browser. Tingkat ini tidak membuktikan perilaku hardware.
+- **Belum diuji**: kode ada, tetapi belum dijalankan pada kedua tingkat di atas.
+- **Dilaporkan pemilik**: disampaikan pemilik proyek; log belum diperiksa.
+
+## 1. Status terkini
+
+Diperbarui 11 Desember 2026.
+
+| Komponen | Status | Tanggal | Bukti dan catatan |
+| --- | --- | --- | --- |
+| Build firmware `esp32doit-devkit-v1` | Build berhasil | 11 Des 2026 | `pio run`: RAM 6,7%, flash 23,7% |
+| Tes host firmware | Lulus tes host | 11 Des 2026 | `python test/host/run.py`: 22 skenario lulus |
+| Unit test web | Lulus unit test | 11 Des 2026 | `cd web && npm test`: 165 tes lulus, termasuk tes flow Node-RED |
+| RC522: baca UID | Diuji di hardware | 26–27 Okt 2026 | Jurnal 3.1 no. 2, `VersionReg=0xB2`. Pustaka MFRC522 1.4.12 tidak memetakan 0xB2 (FM17522 = 0x88), jadi identitas chip belum diketahui; sebut "modul kompatibel RC522". Jarak baca belum diukur. 11 Des: `VersionReg=0xEE` dan tes tulis-baca SPI gagal (jurnal 3.2 no. 8) |
+| RC522: cek SPI berkala, `RFID_OFFLINE`, `RFID_INVALID`, perintah `RFID` | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Skenario RFID di `test/host/` |
+| HX711 + load cell: sampel, TARE, CAL, saturasi | Diuji di hardware dengan pin lama (DOUT GPIO15, SCK GPIO4) | 26–27 Okt 2026 | Jurnal 3.1 |
+| HX711 di DOUT GPIO32, SCK GPIO33 | Tidak berfungsi | 11 Des 2026 | Log setelah upload ulang: raw tetap 0 dengan `hx711_online: true` (jurnal 3.2 no. 7). Pagi harinya pemilik melaporkan berfungsi |
+| Filter median-3, kompensasi drift, auto-zero | Lulus tes host; belum diuji di hardware | 27 Okt 2026 | Jalankan uji "Drift kosong" dan "Drift berbeban" (bagian 2) |
+| Deteksi raw HX711 nol atau konstan | Belum diimplementasikan | — | Firmware hanya mendeteksi timeout dan saturasi; raw 0 dengan `hx711_online: true` lolos (jurnal 3.2 no. 1) |
+| Kalibrasi | Perlu diulang | 11 Des 2026 | Faktor terakhir yang tercatat −483,69 counts/g (Oktober, `CAL 174` saat titik nol masih bergeser). Ponsel acuan kini 207 g terukur. Linearitas 3–5 titik belum diuji |
+| Load cell | Belum diketahui | — | Model dan kapasitas belum dicatat |
+| LED GPIO27 + buzzer GPIO13 | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Jenis buzzer (aktif/pasif) belum dikonfirmasi; PWM 2 kHz membunyikan keduanya |
+| Tombol TARE GPIO25 | Lulus tes host; belum diuji di hardware | 11 Des 2026 | — |
+| TX/RX ke ESP32-S3 koordinator (UART) | Belum diimplementasikan | — | Masih placeholder Serial ([`firmware.md`](firmware.md) bagian 6) |
+| Dashboard web `index.html` dan `monitor.html` | Lulus Playwright (mode demo) | 30 Nov 2026 | Data ESP32 asli pernah tampil lewat bridge COM7 dalam mode baca saja (30 Nov). Web Serial langsung ke ESP32 dan perilaku reset CP210x/CH340 belum diuji. Ekspor CSV di Excel (T12) belum dicek |
+| Dashboard Node-RED | Lulus Playwright (bridge demo) | 30 Nov 2026 | Belum dengan ESP32 fisik. Endpoint tanpa autentikasi |
+
+## 2. Urutan uji di perangkat
+
+| Uji | Tindakan | Hasil yang diharapkan |
+| --- | --- | --- |
+| Sensor RFID saja | Scan sebelum TARE/kalibrasi | UID tampil; `RFID_SCAN_UNVERIFIED` |
+| Nol berat | Kosongkan platform, `TARE` | Setelah faktor ada dan jendela stabil, berat mendekati 0 g |
+| Massa diketahui | Taruh beberapa beban yang diketahui | Hasil mendekati massa masing-masing; gunakan selisihnya untuk menilai kalibrasi |
+| Barang masuk | Scan, taruh satu barang, lepas tangan | Satu `ITEM_ADDED` dengan UID dan delta positif |
+| Barang keluar | Scan tanpa mengangkat beban dahulu, lalu angkat | Satu `ITEM_REMOVED` dengan UID dan delta negatif |
+| Berat tanpa tag | Ubah beban tanpa scan | `WEIGHT_CHANGED_UNPAIRED`, UID `null` |
+| Tag tanpa barang | Scan lalu jangan ubah beban | `TAG_TIMEOUT` setelah 10 detik |
+| Scan kedua | Scan tag lain sebelum perubahan tag pertama selesai | `RFID_BUSY`; UID pertama tetap dipakai |
+| Beban diam | Jangan ubah beban setelah event | Event perubahan tidak berulang; telemetry tetap muncul |
+| RX simulasi | Ketik `RX PING` dan `RX GET_STATUS` | `[RX-SIMULASI]`, lalu payload `PONG`/`STATUS` |
+| Restart | Boot ulang dengan faktor tersimpan | Kalibrasi ada; berat belum valid sebelum TARE |
+| Drift kosong | TARE, biarkan platform kosong 5 menit | Berat tetap dekat 0 g; tidak ada `WEIGHT_CHANGED_UNPAIRED` |
+| Drift berbeban | Taruh barang, biarkan 5 menit | Satu event saat barang ditaruh; tidak ada event palsu sesudahnya |
+| Validasi reader | Ketik `RFID` | Chip dan `VersionReg` tercetak; tes tulis-baca SPI OK; antena ON |
+| Reader putus | Lepas kabel MISO RC522 saat berjalan, lalu sambung lagi | Satu `RFID_OFFLINE` dalam ±2 detik; setelah tersambung, reader diinisialisasi ulang otomatis |
+| UID acak | Dekatkan HP ber-NFC ke reader | `RFID_INVALID` dengan alasan UID acak; UID tidak menjadi scan aktif |
+| Pola indikator | Picu setiap event pada tabel [`panduan-hardware.md`](panduan-hardware.md) bagian 2.4 | Pola LED dan buzzer sesuai tabel; tanpa event, LED mengikuti status |
+| Tombol TARE | Platform kosong, tahan tombol 2 detik; ulangi dengan tekan pendek | `TARE_OK` lalu tik sistem siap; tekan pendek tidak memicu TARE |
+
+Jika HX711 tidak memberikan sampel, berat dibuat tidak valid dan pending scan dibatalkan. Setelah koneksi sensor pulih, kosongkan platform dan lakukan TARE ulang. Deteksi timeout ini tidak membuktikan bahwa seluruh kerusakan sensor akan terdeteksi; misalnya, nilai raw yang salah tetapi terus berubah tetap perlu diperiksa lewat uji massa.
+
+## 3. Jurnal uji hardware
+
+### 3.1 26–27 Oktober 2026
+
+Uji dilakukan dengan ESP32 DOIT DEVKIT V1, RC522, HX711, dan satu load cell batang (kapasitas belum dicatat). Beban uji adalah iPhone 13; perintah kalibrasi saat itu memakai massa nominal 174 g. Pada 11 Desember 2026 pemilik menetapkan massa terukur ponsel acuan 207 g. Data diambil dari log Serial Monitor.
+
+| No | Kondisi / tindakan | Pengamatan | Kesimpulan dan tindakan |
+| --- | --- | --- | --- |
+| 1 | Boot awal | `HX711_SATURATION` tercetak setiap ±65 ms (`seq` 187–190 dalam 200 ms) | Pin VCC HX711 belum disolder. Firmware juga mengulang pesan karena status saturasi direset oleh satu sampel normal. VCC disolder; firmware diberi pemulihan 10 sampel. |
+| 2 | Setelah VCC tersambung, platform kosong | `RC522 VersionReg=0xB2`; tidak ada saturasi; `noise_pp` 0–3 g saat diam | Wiring HX711 dan RC522 berfungsi. |
+| 3 | 20 detik pertama setelah boot, kosong | Raw turun 315.925 → 302.616 (±13.300 counts) | Drift pemanasan; TARE/CAL perlu menunggu beberapa menit. |
+| 4 | Kalibrasi `CAL 174` diulang 4 kali selama drift | Faktor −511,07; −573,23; −497,41; −483,69 counts/g | Faktor tidak konsisten karena titik nol bergeser saat kalibrasi. Faktor tersimpan terakhir −483,69 counts/g. |
+| 5 | Setelah `CAL 174`, beban diangkat | Berat kosong terbaca 39 g, lalu naik ke 70 g tanpa perubahan beban | Konfirmasi drift titik nol. |
+| 6 | Kosong, tanpa perubahan beban | `WEIGHT_CHANGED_UNPAIRED` dengan `delta_g` 20,0 g | Drift terkumpul sampai ambang 20 g dan menghasilkan event palsu. Ditangani dengan kompensasi drift ([`firmware.md`](firmware.md) bagian 5.1). |
+| 7 | Beban 174 g dibiarkan beberapa menit | Berat naik perlahan ke ±180 g | Creep load cell dan/atau drift titik nol. |
+| 8 | TARE, kosong ±170 detik | Berat 0 → 14 g, naik-turun tidak monoton; raw 227.589 → ±221.000 | Drift lambat tanpa beban; ESP32 tidak terasa panas. |
+| 9 | Sebelum TARE, kosong | Satu log `raw=-441288` di antara nilai ±227.000 (satu sampel ≈ −6,4 juta counts) | Glitch satu sampel. Ditangani dengan median-3. |
+| 10 | Wiggle test: kabel load cell/HX711 digoyang | Raw berubah ±3.000 counts (±6 g); `noise_pp` maks. 12 g; kembali ke 0–3 g | Sambungan tidak longgar; perubahan berasal dari tarikan mekanis kabel. Kabel perlu diikat ke rangka. |
+| 11 | Tanpa aliran udara, kosong (±25 detik) | Berat 1–4 g; `noise_pp` 0–1 g | Lebih stabil daripada uji 8 pada waktu yang sebanding. Aliran udara kemungkinan penyebab utama drift; perlu uji lebih panjang (3–5 menit) untuk konfirmasi. |
+
+Ringkasan: noise pembacaan diam (1–3 g) jauh di bawah `STABLE_BAND_G` 5 g, sehingga resolusi cukup untuk ambang 20 g. Masalah utama adalah drift lambat dan glitch sesekali. Rekomendasi hardware: beri penutup pada load cell dan HX711 terhadap aliran udara, ikat kabel load cell ke rangka, dan tunggu 3–5 menit setelah dinyalakan sebelum TARE/CAL.
+
+### 3.2 30 November – 11 Desember 2026
+
+Dirangkum dari log bridge 30 November dan pengukuran 10 Desember. Pada 30 November HX711 masih terpasang di pin lama DOUT GPIO15, SCK GPIO4.
+
+| No | Tanggal | Kondisi / tindakan | Pengamatan | Kesimpulan dan tindakan |
+| --- | --- | --- | --- | --- |
+| 1 | 30 Nov | Dashboard dibuka sebagai klien baca saja ke bridge (COM7) | Semua log `[SENSOR]` berisi `raw=0` dengan `hx711_online: true` | DOUT tertahan LOW, misalnya catu HX711 terlepas atau DT terhubung ke GND. Firmware tidak menganggap raw 0 sebagai gangguan |
+| 2 | 10 Des | HX711 dipindah dan disolder ke DOUT GPIO32, SCK GPIO33 | Raw konstan per boot dan beban tidak berpengaruh, ciri HX711 tanpa catu | Diukur: pin header GND modul tidak tersambung ke pad PCB (pin 5 IC terbaca 1 V terhadap GND ESP32). GND disolder ulang |
+| 3 | 10 Des | Setelah GND disolder ulang | Chip kembali mengonversi sekitar 10 SPS, tetapi raw tertahan di 8.388.607 | Masalah di sisi analog (A+/A−/E+/E−, kabel 1 m) |
+| 4 | 10 Des | Sketsa uji Arduino IDE (library bogde) dengan `begin(DT, SCK, true)` | Berat membeku di nilai kalibrasi 207 g | Argumen ketiga `begin()` adalah gain; gunakan `begin(DT, SCK)` |
+| 5 | 11 Des | — | Pemilik melaporkan HX711 berfungsi | Log belum diperiksa |
+
+| 6 | 11 Des | ESP32 setelah upload | Reset `rst:0x3 (SW_RESET)` sekitar 8 kali per detik, tanpa satu baris pun dari firmware | Bootloader dan tabel partisi di flash sama dengan build, tetapi app rusak: flash 0x28000–0x51000 kosong (FF), sisanya cocok. Pola upload kedua yang terpotong. Upload ulang dengan `pio run -t upload`, hash terverifikasi, reset loop hilang |
+| 7 | 11 Des | Boot normal, platform kosong | Semua `[SENSOR] raw=0` dengan `hx711_online: true`. Sebelum reset sempat muncul rata-rata acak (−853.764 sampai 22.169) di antara nilai 0 | Pola sama dengan no. 1: DOUT tertahan LOW (HX711 tanpa catu/GND, atau DT terhubung ke GND). `TARE` dapat diterima dengan offset 0, sedangkan `CAL` ditolak karena raw tidak berubah |
+| 8 | 11 Des | Boot normal | `VersionReg=0xEE` (sebelumnya 0xB2) dan tes tulis-baca SPI gagal | RC522 ikut tidak berkomunikasi. Karena kedua sensor gagal bersamaan, periksa jalur 3V3 dan GND bersama lebih dulu |
+
+Urutan baris 4 terhadap baris 2–3 belum diketahui.

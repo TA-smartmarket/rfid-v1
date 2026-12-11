@@ -3,13 +3,16 @@
 Halaman web realtime untuk ESP32 sensor (RC522 + HX711). Satu layar memuat troli 3D
 dengan bola per barang dan label samping (nama produk, berat, UID), berat terukur live,
 grafik berat/raw/noise, sesi uji untuk data laporan, log event, konsol serial, dan katalog produk.
+Ukuran bola mengikuti akar pangkat tiga berat barang, dan warnanya tetap untuk setiap UID.
 
 Kedua halaman memakai Monolith Design System (gelap, monospace, warna hanya untuk status;
 token di `vendor/monolith/`). `monitor.html` adalah tampilan teknis terpisah dengan grafik dan
 sesi uji yang sama, tanpa troli 3D. Keduanya memakai `js/monitor/sensor-panel.js`.
 
 Firmware **tidak perlu diubah**. Web membaca payload JSON dan log `[SENSOR]` yang
-sudah dicetak `src/main.cpp` ke Serial (lihat CLAUDE.md bagian 9).
+sudah dicetak `src/main.cpp` ke Serial. Kontrak payload dan event ada di
+[`docs/firmware.md`](../docs/firmware.md) bagian 4. Status pengujian dashboard ada di
+[`docs/status-dan-uji.md`](../docs/status-dan-uji.md).
 
 ## Menjalankan
 
@@ -27,11 +30,20 @@ Buka di **Chrome atau Edge desktop**, lalu pilih:
 | Tombol | Kapan dipakai |
 | --- | --- |
 | **Serial** | ESP32 tercolok USB ke laptop ini. Tutup dulu Serial Monitor PlatformIO/Arduino, karena port COM hanya bisa dipakai satu aplikasi. |
-| **Demo** | Tanpa hardware. Simulator di browser mencetak format persis seperti firmware. Juga bisa dibuka dengan `?demo=1`. |
-| **WebSocket** | Data dari bridge (di bawah) atau ESP utama nanti. |
+| **Demo** | Tanpa hardware. Simulator `DemoFirmware` di `js/sources/demo.js` mencetak format yang sama dengan firmware. Juga bisa dibuka dengan `?demo=1`. |
+| **WebSocket** | Data dari bridge (di bawah: serial atau demo → WebSocket, banyak layar, replay riwayat), atau dari koordinator nanti (bagian terakhir). |
 
 Halaman harus dibuka lewat `http://localhost`, bukan dengan klik dua kali file
 (`file://`). Web Serial hanya aktif di localhost/HTTPS, dan `catalog.json` dimuat lewat HTTP.
+
+### Kontrak data yang dipakai web
+
+- Baris yang diawali `{` adalah payload JSON firmware. Baris `[SENSOR] ... berat=X kg ... stabil=ya`
+  dipakai sebagai berat live tiap detik. Banner `SMART MARKET` menandai boot.
+- Isi keranjang disusun ulang di web dari `ITEM_ADDED`/`ITEM_REMOVED`, karena firmware tidak
+  menyimpan keranjang. Restart ESP32 dideteksi dari `uptime_ms` yang mundur, dan keranjang di web dipertahankan.
+- Mengubah format payload atau log `[SENSOR]` di firmware berarti parser dan simulator web harus
+  ikut diubah; lihat [`docs/firmware.md`](../docs/firmware.md).
 
 ### Banyak layar sekaligus (bridge)
 
@@ -96,18 +108,21 @@ ada `ui-base` Dashboard 2.0 lain. Cara lain: menu **Import** di editor Node-RED 
 
 ## Alur pakai dengan hardware
 
-1. Nyalakan ESP32 dan tunggu 3–5 menit (drift pemanasan, CLAUDE.md 11.1).
+1. Nyalakan ESP32 dan tunggu 3–5 menit karena ada drift pemanasan (jurnal uji di
+   [`docs/status-dan-uji.md`](../docs/status-dan-uji.md) bagian 3.1).
 2. Klik **Serial** dan pilih port ESP32 (CP210x/CH340).
-3. Tab **Konsol**: kosongkan platform lalu klik **Tare**. Faktor kalibrasi sudah ada di NVS.
-   Kalibrasi ulang hanya kalau perlu (`CAL 174`).
+3. Tab **Konsol**: kosongkan platform lalu klik **Tare**. Faktor kalibrasi tersimpan di NVS.
+   Kalibrasi ulang hanya kalau perlu, mengikuti prosedur di
+   [`docs/panduan-hardware.md`](../docs/panduan-hardware.md) bagian 4.
 4. Tunggu chip **stabil** bertitik hijau. Scan tag: bola hantu berkedip di atas troli dengan hitung mundur 10 detik.
 5. Masukkan barang. Bola jatuh ke keranjang, label muncul di samping, dan daftar serta total harga bertambah.
 6. Untuk mengeluarkan: scan tag barang yang masih di troli (bolanya berkedip), lalu angkat barangnya.
 
-Opsi **Cegah reset ESP32 saat menyambung** (Pengaturan) melepas DTR/RTS dengan urutan
-yang tidak memicu rangkaian auto-reset DevKit. Kalau ESP32 tetap restart, dashboard
+Opsi **Cegah reset ESP32 saat menyambung** (Pengaturan) melepas RTS lalu DTR. Urutan ini
+menghindari pulsa reset pada rangkaian auto-reset DevKit. Kalau ESP32 tetap restart, dashboard
 mendeteksinya (`uptime_ms` mundur / banner boot). Isi keranjang di web dipertahankan
-dan muncul peringatan untuk TARE ulang.
+dan muncul peringatan untuk TARE ulang. Error serial non-fatal saat bootloader mencetak di
+74880 baud tidak menghentikan pembacaan.
 
 ## Fitur tambahan
 
@@ -152,7 +167,8 @@ dan muncul peringatan untuk TARE ulang.
 | Tidak ada data > 7 dtk | Status "Terhubung, tapi tidak ada data" |
 
 Web hanya merekonstruksi keranjang dari event. Web **tidak** membuktikan bahwa barang
-fisik sama dengan tag yang discan; batasan di CLAUDE.md bagian 4 tetap berlaku.
+fisik sama dengan tag yang discan; aturan pemasangan dan batasannya di
+[`docs/firmware.md`](../docs/firmware.md) bagian 3 tetap berlaku.
 
 ## Struktur
 
@@ -190,11 +206,16 @@ Mencakup parser (chunk terpotong, `\r\n`, JSON rusak, log `[SENSOR]`), logika ke
 (tidak saling tembus), label, dan integrasi simulator → parser → keranjang selama 20 menit
 simulasi dengan beberapa seed.
 
-## Menyambung ke ESP utama nanti
+## Menyambung ke ESP32 koordinator nanti
 
-Saat ESP utama punya Wi-Fi, cukup kirim **baris yang sama** (payload JSON satu baris)
-lewat WebSocket, misalnya `AsyncWebSocket::textAll(line)`. Teruskan pesan teks dari klien
-sebagai perintah RX. Dashboard tinggal dibuka dengan `?ws=ws://<ip-esp-utama>/ws`.
+Jalur final adalah UART dua arah dari ESP32 sensor ke ESP32-S3 koordinator, tanpa MQTT
+(lihat [`docs/firmware.md`](../docs/firmware.md) bagian 6). Dashboard ini tetap menjadi alat
+monitoring dan uji, dengan WebSocket sebagai jalurnya: dari bridge di laptop seperti sekarang,
+atau langsung dari koordinator bila kelak koordinator memakai Wi-Fi.
+
+Untuk opsi kedua, koordinator cukup mengirim **baris yang sama** (payload JSON satu baris)
+lewat WebSocket, misalnya `AsyncWebSocket::textAll(line)`, dan meneruskan pesan teks dari klien
+sebagai perintah RX. Dashboard tinggal dibuka dengan `?ws=ws://<ip-koordinator>/ws`.
 Kirim `[BRIDGE] REPLAY_START id=<sesi> n=<jumlah>`, riwayat event, lalu `[BRIDGE] REPLAY_END`
 ke klien baru jika ingin isi keranjang langsung tersusun. `id` acak per boot server.
 Dengan `id` yang sama, klien menyusun ulang keranjang dari nol. Dengan `id` baru (server restart),

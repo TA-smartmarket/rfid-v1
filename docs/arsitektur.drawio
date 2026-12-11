@@ -53,13 +53,13 @@
         <mxCell id="SERIAL" value="&lt;b&gt;Serial Monitor&lt;/b&gt;&lt;br&gt;115200 baud&lt;br&gt;Simulasi TX / RX" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#64748b;fontColor=#172b4d;" vertex="1" parent="1">
           <mxGeometry x="355" y="840" width="265" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="IND" value="&lt;b&gt;LED + buzzer melalui driver&lt;/b&gt;&lt;br&gt;Indikasi selama 300 ms" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#64748b;fontColor=#172b4d;" vertex="1" parent="1">
+        <mxCell id="IND" value="&lt;b&gt;LED GPIO27 + buzzer GPIO13&lt;/b&gt;&lt;br&gt;Pola per event; tanpa event: status&lt;br&gt;Buzzer melalui driver transistor" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;fillColor=#ffffff;strokeColor=#64748b;fontColor=#172b4d;" vertex="1" parent="1">
           <mxGeometry x="710" y="840" width="300" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="LINK" value="&lt;b&gt;P1 | Komunikasi dua arah&lt;/b&gt;&lt;br&gt;Protokol belum ditentukan" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;fillColor=#fff7df;strokeColor=#b7791f;dashed=1;dashPattern=6 4;fontColor=#553400;" vertex="1" parent="1">
+        <mxCell id="LINK" value="&lt;b&gt;P1 | UART dua arah&lt;/b&gt;&lt;br&gt;Ke ESP32-S3 koordinator; rincian frame,&lt;br&gt;ACK, dan sesi boot belum diimplementasikan" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;fillColor=#fff7df;strokeColor=#b7791f;dashed=1;dashPattern=6 4;fontColor=#553400;" vertex="1" parent="1">
           <mxGeometry x="1120" y="650" width="330" height="75" as="geometry" />
         </mxCell>
-        <mxCell id="MAIN" value="&lt;b&gt;P2 | ESP32 utama / koordinator&lt;/b&gt;&lt;br&gt;Terima event dan kirim perintah" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;fillColor=#fff7df;strokeColor=#b7791f;dashed=1;dashPattern=6 4;fontColor=#553400;" vertex="1" parent="1">
+        <mxCell id="MAIN" value="&lt;b&gt;P2 | ESP32-S3 koordinator&lt;/b&gt;&lt;br&gt;Terima event dan kirim perintah" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;fillColor=#fff7df;strokeColor=#b7791f;dashed=1;dashPattern=6 4;fontColor=#553400;" vertex="1" parent="1">
           <mxGeometry x="1120" y="490" width="330" height="85" as="geometry" />
         </mxCell>
         <mxCell id="APP" value="&lt;b&gt;P3 | Backend / aplikasi&lt;/b&gt;&lt;br&gt;Pengolahan keranjang dan tampilan" style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;fillColor=#fff7df;strokeColor=#b7791f;dashed=1;dashPattern=6 4;fontColor=#553400;" vertex="1" parent="1">
@@ -106,7 +106,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e10" value="Hanya ITEM_ADDED" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;fontFamily=Helvetica;fontSize=12;labelBackgroundColor=#ffffff;strokeWidth=1.5;strokeColor=#526477;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="EVENT" target="IND">
+        <mxCell id="e10" value="Pola per event + status" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;fontFamily=Helvetica;fontSize=12;labelBackgroundColor=#ffffff;strokeWidth=1.5;strokeColor=#526477;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="EVENT" target="IND">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="1030" y="532" />
@@ -150,7 +150,7 @@
         <mxCell id="e18" value="Akses / informasi produk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;fontFamily=Helvetica;fontSize=12;labelBackgroundColor=#ffffff;strokeWidth=1.5;strokeColor=#b7791f;dashed=1;dashPattern=6 4;startArrow=block;startFill=1;" edge="1" parent="1" source="APP" target="DB">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="note" value="&lt;b&gt;Status:&lt;/b&gt; simulated: true | delivered: false | transport: serial_placeholder&lt;br&gt;Belum ada pengiriman antar-ESP atau ACK asli. Backend, aplikasi, dan database adalah usulan pengembangan." style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontColor=#526477;" vertex="1" parent="1">
+        <mxCell id="note" value="&lt;b&gt;Status:&lt;/b&gt; simulated: true | delivered: false | transport: serial_placeholder&lt;br&gt;Belum ada pengiriman antar-ESP atau ACK asli. Backend, aplikasi, dan database adalah usulan pengembangan.&lt;br&gt;Jalur uji (monitoring saja): Serial USB → bridge.mjs di laptop → dashboard web (WebSocket) dan Node-RED tim (HTTP POST). Tanpa MQTT." style="rounded=1;whiteSpace=wrap;html=1;fontFamily=Helvetica;fontSize=14;spacing=10;strokeWidth=1.5;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontColor=#526477;" vertex="1" parent="1">
           <mxGeometry x="30" y="1005" width="1450" height="55" as="geometry" />
         </mxCell>
       </root>

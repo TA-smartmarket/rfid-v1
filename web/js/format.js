@@ -1,4 +1,4 @@
-// Format tampilan. Firmware memakai gram; tampilan memakai kg tiga desimal (CLAUDE.md).
+// Format tampilan. Firmware memakai gram; tampilan memakai kg tiga desimal (docs/firmware.md).
 
 export function formatKg(grams, digits = 3) {
   if (grams === null || grams === undefined || !Number.isFinite(grams)) return '—';

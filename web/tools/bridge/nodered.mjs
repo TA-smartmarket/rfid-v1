@@ -5,7 +5,7 @@
 // Body yang dikirim: { source, items: [item, ...] }
 //   source: 'serial:COM5' | 'demo'
 //   item:   { kind: 'sensor',  ts, sensor }    hasil parseSensorLine(), berat dalam gram
-//           { kind: 'payload', ts, data }      payload JSON firmware (CLAUDE.md bagian 9)
+//           { kind: 'payload', ts, data }      payload JSON firmware (docs/firmware.md bagian 4)
 //           { kind: 'boot',    ts }            banner boot (ESP32 restart)
 //           { kind: 'catalog', ts, data }      { UID: { name, price, weight_g } } dari catalog.json
 // ts adalah Date.now() laptop bridge saat baris diterima.

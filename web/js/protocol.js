@@ -1,4 +1,4 @@
-// Parser keluaran Serial firmware ESP32 sensor (lihat CLAUDE.md bagian 9).
+// Parser keluaran Serial firmware ESP32 sensor (lihat docs/firmware.md bagian 4).
 // Murni: tanpa DOM, bisa dites dengan node --test.
 
 export const KNOWN_EVENTS = new Set([
