@@ -2,6 +2,8 @@
 
 Satu-satunya tempat status node sensor. Perbarui tabel bagian 1 di tempat dan jangan menambah paragraf "Pembaruan". Riwayat perubahan dicatat di [`CHANGELOG.md`](CHANGELOG.md) dan di commit git.
 
+Bukti uji di alat sebaiknya berupa folder `logs/sesi/...` atau `logs/serial/...` dari dashboard. Karena `logs/` tidak masuk git, salin angka penting dan nama foldernya ke jurnal di bawah.
+
 Tingkat verifikasi:
 
 - **Diuji di hardware**: dijalankan pada ESP32 dan sensor fisik, dengan log sebagai bukti.
@@ -17,19 +19,20 @@ Diperbarui 11 Desember 2026.
 | --- | --- | --- | --- |
 | Build firmware `esp32doit-devkit-v1` | Build berhasil | 11 Des 2026 | `pio run`: RAM 6,7%, flash 23,9% (setelah wizard kalibrasi) |
 | Tes host firmware | Lulus tes host | 11 Des 2026 | `python test/host/run.py`: 28 skenario lulus |
-| Unit test web | Lulus unit test | 11 Des 2026 | `cd web && npm test`: 182 tes lulus, termasuk tes flow Node-RED dan wizard di simulator |
-| RC522: baca UID | Diuji di hardware | 26–27 Okt 2026 | Jurnal 3.1 no. 2, `VersionReg=0xB2`. Pustaka MFRC522 1.4.12 tidak memetakan 0xB2 (FM17522 = 0x88), jadi identitas chip belum diketahui; sebut "modul kompatibel RC522". Jarak baca belum diukur. 11 Des: `VersionReg=0xEE` dan tes tulis-baca SPI gagal (jurnal 3.2 no. 8) |
+| Unit test web | Lulus unit test | 11 Des 2026 | `cd web && npm test`: 207 tes lulus, termasuk tes flow Node-RED, wizard di simulator, dan log disk |
+| RC522: baca UID | Diuji di hardware | 26–27 Okt 2026 | Jurnal 3.1 no. 2, `VersionReg=0xB2`. Pustaka MFRC522 1.4.12 tidak memetakan 0xB2 (FM17522 = 0x88), jadi identitas chip belum diketahui; sebut "modul kompatibel RC522". Jarak baca belum diukur. 11 Des siang: `VersionReg=0xEE` dan tes tulis-baca SPI gagal (jurnal 3.2 no. 8); sore: dilaporkan pemilik normal lagi, log belum diperiksa |
 | RC522: cek SPI berkala, `RFID_OFFLINE`, `RFID_INVALID`, perintah `RFID` | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Skenario RFID di `test/host/` |
 | HX711 + load cell: sampel, TARE, CAL, saturasi | Diuji di hardware dengan pin lama (DOUT GPIO15, SCK GPIO4) | 26–27 Okt 2026 | Jurnal 3.1 |
-| HX711 di DOUT GPIO32, SCK GPIO33 | Tidak berfungsi | 11 Des 2026 | Log setelah upload ulang: raw tetap 0 dengan `hx711_online: true` (jurnal 3.2 no. 7). Pagi harinya pemilik melaporkan berfungsi |
+| HX711 di DOUT GPIO32, SCK GPIO33 | Dilaporkan pemilik: berfungsi lagi | 11 Des 2026 | Siang: raw tetap 0 dengan `hx711_online: true` (jurnal 3.2 no. 7, log diperiksa Claude). Sore: pemilik melaporkan sensor normal dan wizard berjalan di alat; log belum diperiksa. Penyebab gangguan siang belum dicatat |
 | Filter median-3, kompensasi drift, auto-zero | Lulus tes host; belum diuji di hardware | 27 Okt 2026 | Jalankan uji "Drift kosong" dan "Drift berbeban" (bagian 2) |
 | Deteksi raw HX711 nol atau konstan | Belum diimplementasikan | — | Firmware hanya mendeteksi timeout dan saturasi; raw 0 dengan `hx711_online: true` lolos (jurnal 3.2 no. 1) |
 | Kalibrasi | Perlu diulang | 11 Des 2026 | Faktor terakhir yang tercatat −483,69 counts/g (Oktober, `CAL 174` saat titik nol masih bergeser). Ponsel acuan kini 207 g terukur; kalibrasi ulang memakai wizard `C`. Linearitas 3–5 titik belum diuji |
 | Load cell | Belum diketahui | — | Model dan kapasitas belum dicatat |
 | LED GPIO27 + buzzer GPIO13 | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Jenis buzzer (aktif/pasif) belum dikonfirmasi; PWM 2 kHz membunyikan keduanya |
-| Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Skenario `tare_button`, `cal_button` |
-| Wizard kalibrasi `C`, event `CAL_*`, perintah inisial dan huruf kecil | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Skenario `cal_wizard*`, `command_aliases`. Ambang `CAL_RAW_QUIET_COUNTS` (2.500) dan `CAL_LOAD_MIN_COUNTS` (25.000) belum diukur di hardware |
+| Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard | Lulus tes host; dilaporkan pemilik berjalan di alat | 11 Des 2026 | Skenario `tare_button`, `cal_button`. Belum ada log sebagai bukti |
+| Wizard kalibrasi `C`, event `CAL_*`, perintah inisial dan huruf kecil | Lulus tes host; dilaporkan pemilik berjalan di alat | 11 Des 2026 | Skenario `cal_wizard*`, `command_aliases`. Belum ada log sebagai bukti; ambang `CAL_RAW_QUIET_COUNTS` (2.500) dan `CAL_LOAD_MIN_COUNTS` (25.000) belum dinilai dengan data nyata |
 | TX/RX ke ESP32-S3 koordinator (UART) | Belum diimplementasikan | — | Masih placeholder Serial ([`firmware.md`](firmware.md) bagian 6) |
+| Log disk, jurnal Sesi Uji, dan laporan bug (`logs/`) | Lulus Playwright (mode demo); belum dengan ESP32 fisik | 11 Des 2026 | 56/56 pemeriksaan pada dua halaman, 1366 px dan 390 px, dengan `?demo=1&log=1` |
 | Konsol ringkas dan panel wizard web | Lulus Playwright (mode demo) | 11 Des 2026 | 66/66 pemeriksaan pada `index.html` dan `monitor.html`, 1366 px dan 390 px, tanpa error console. Belum dengan ESP32 fisik |
 | Dashboard web `index.html` dan `monitor.html` | Lulus Playwright (mode demo) | 30 Nov 2026 | Data ESP32 asli pernah tampil lewat bridge COM7 dalam mode baca saja (30 Nov). Web Serial langsung ke ESP32 dan perilaku reset CP210x/CH340 belum diuji. Ekspor CSV di Excel (T12) belum dicek |
 | Dashboard Node-RED | Lulus Playwright (bridge demo) | 30 Nov 2026 | Belum dengan ESP32 fisik. Endpoint tanpa autentikasi |
@@ -100,5 +103,7 @@ Dirangkum dari log bridge 30 November dan pengukuran 10 Desember. Pada 30 Novemb
 | 6 | 11 Des | ESP32 setelah upload | Reset `rst:0x3 (SW_RESET)` sekitar 8 kali per detik, tanpa satu baris pun dari firmware | Bootloader dan tabel partisi di flash sama dengan build, tetapi app rusak: flash 0x28000–0x51000 kosong (FF), sisanya cocok. Pola upload kedua yang terpotong. Upload ulang dengan `pio run -t upload`, hash terverifikasi, reset loop hilang |
 | 7 | 11 Des | Boot normal, platform kosong | Semua `[SENSOR] raw=0` dengan `hx711_online: true`. Sebelum reset sempat muncul rata-rata acak (−853.764 sampai 22.169) di antara nilai 0 | Pola sama dengan no. 1: DOUT tertahan LOW (HX711 tanpa catu/GND, atau DT terhubung ke GND). `TARE` dapat diterima dengan offset 0, sedangkan `CAL` ditolak karena raw tidak berubah |
 | 8 | 11 Des | Boot normal | `VersionReg=0xEE` (sebelumnya 0xB2) dan tes tulis-baca SPI gagal | RC522 ikut tidak berkomunikasi. Karena kedua sensor gagal bersamaan, periksa jalur 3V3 dan GND bersama lebih dulu |
+
+| 9 | 11 Des sore | Setelah perbaikan oleh pemilik (rincian belum dicatat) | Pemilik melaporkan HX711 dan RC522 normal, wizard kalibrasi `C` berjalan di alat | Dilaporkan pemilik; log belum diperiksa. Sesi berikutnya direkam lewat log disk (`logs/`) sebagai bukti |
 
 Urutan baris 4 terhadap baris 2–3 belum diketahui.

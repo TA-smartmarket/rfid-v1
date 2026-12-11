@@ -64,6 +64,15 @@ Pin lama (HX711 di DOUT 15 dan SCK 4, LED di 25, buzzer di 26) hanya ada di `doc
 - **Port COM hanya bisa dipakai satu aplikasi.** Tutup Serial Monitor PlatformIO sebelum memakai Web Serial atau bridge, dan sebelum upload.
 - **Kontrak firmware–web:** mengubah format payload JSON atau log `[SENSOR]` di firmware wajib diikuti perubahan parser dan simulator web. Aturannya ada di `.claude/rules/kontrak-firmware-web.md`.
 
+## Log uji
+
+Dashboard yang dibuka lewat `web/tools/serve.mjs` menulis `logs/` (diabaikan git):
+- log Serial mentah per koneksi di `logs/serial/<tanggal>/`;
+- jurnal Sesi Uji di `logs/sesi/`;
+- laporan bug di `logs/bug/`.
+
+Untuk debug, minta pemilik menempelkan path folder bug, atau baca file terbaru di `logs/serial/`. Port COM hanya dapat dibuka satu aplikasi; selama dashboard tersambung, baca log dari file, bukan dari port. `logs/` tidak ada di repo, jadi salin angka penting ke jurnal `docs/status-dan-uji.md`.
+
 ## Aturan kerja
 
 - Bedakan tiga tingkat verifikasi: "sudah diuji di hardware", "lulus tes host-mock atau Playwright", dan "belum diuji". Tes host dan Playwright tidak membuktikan perilaku hardware.

@@ -1,6 +1,6 @@
 # Desain: log Serial ke disk, jurnal sesi, dan laporan bug (tahap 1)
 
-Dibuat 11 Desember 2026 dari sesi brainstorming. Status: desain disetujui pemilik, belum diimplementasikan.
+Dibuat 11 Desember 2026 dari sesi brainstorming. Status per 11 Desember 2026: diimplementasikan (commit `4611ffb`); lulus unit test dan Playwright mode demo, belum dicoba dengan ESP32 fisik. Rencana: `tasks/2026-12-11-log-disk/`. Perubahan saat implementasi: lihat bagian 12.
 
 ## 1. Latar belakang
 
@@ -163,3 +163,10 @@ Laporan bug membutuhkan `/api/log`. Bila halaman dibuka lewat bridge, dialog men
 | Isi dialog bug memuat informasi pribadi | `logs/` diabaikan git dan tidak dikirim ke mana pun |
 | Log ukuran besar pada uji panjang | Sekitar 0,7 MB per jam; rotasi 20 MB per file |
 | Waktu laptop dan `uptime_ms` ESP32 berbeda | Baris mencatat waktu laptop; `uptime_ms` tetap ada di payload |
+
+## 12. Perubahan saat implementasi
+
+- **Potongan log sesi diambil server.** `POST /api/log/session` tidak membawa log; server mengambil baris di antara `startedAt` dan `stoppedAt` dari file log koneksi (`sliceLog()`). Alasannya, Sesi Uji dapat berjalan lebih lama dari jendela memori dashboard (10 menit).
+- **`LOG_DIR`** pada `serve.mjs` memindahkan folder log, dipakai pengujian agar `logs/` milik pemilik tidak terisi.
+- **Komponen DOM bersama** `web/js/disk-log-ui.js` (chip, dialog bug, simpan jurnal) dan `web/js/console-capture.js` dipakai kedua halaman.
+- `monitor.html` tidak memuat katalog produk, sehingga kolom nama produk di `events.csv` laporan bug dari halaman itu kosong.

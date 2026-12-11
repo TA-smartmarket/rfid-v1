@@ -106,6 +106,23 @@ dari folder `web/nodered/`. Deploy hanya mengganti node milik tab ini dan ditola
 ada `ui-base` Dashboard 2.0 lain. Cara lain: menu **Import** di editor Node-RED dengan file
 `web/nodered/smart-market-sensor.json` (palette `@flowfuse/node-red-dashboard` harus terpasang).
 
+## Log disk dan laporan bug
+
+Bila dashboard dibuka lewat `node tools/serve.mjs` (atau `start-dashboard.cmd`), server menulis log ke
+`rfid-v1/logs/`. Folder ini diabaikan git dan tidak dikirim ke mana pun.
+
+| Isi | Kapan | Isi file |
+| --- | --- | --- |
+| `logs/serial/<tanggal>/<jam>_serial.log` | Setiap kali tombol **Serial** tersambung | Baris `waktu⇥arah⇥teks`: `<` dari ESP32, `>` perintah dari dashboard, `#` catatan. File baru setiap 20 MB |
+| `logs/sesi/<tanggal>_<jam>_<nama>/` | Sesi Uji berhenti (manual atau durasi habis) | `README.md` (jurnal + ringkasan), `sesi.csv`, `grafik.png`, `serial.log` (potongan log selama sesi) |
+| `logs/bug/<tanggal>_<jam>_<judul>/` | Tombol **Laporkan bug** (tab Log di `index.html`, kepala `monitor.html`) | `README.md`, `serial.log` (10 menit terakhir), `events.csv`, `state.json`, `console.txt` |
+
+- Chip **LOG DISK** di kartu konsol menunjukkan `aktif`, `mati`, atau `error`; arahkan kursor untuk melihat nama file atau alasannya.
+- Mode demo hanya dicatat dengan `?demo=1&log=1`, dengan file berakhiran `_demo`. Sumber WebSocket tidak dicatat agar beberapa layar tidak menulis log ganda.
+- Halaman yang dibuka lewat bridge (port 8787) belum menulis log; chip menunjukkan `mati`.
+- Setelah menyimpan laporan bug, path folder disalin ke clipboard. Tempelkan path itu ke Claude Code untuk dibantu debug.
+- `LOG_DIR=<folder> node tools/serve.mjs` menulis ke folder lain (dipakai untuk pengujian).
+
 ## Alur pakai dengan hardware
 
 1. Nyalakan ESP32 dan tunggu 3–5 menit karena ada drift pemanasan (jurnal uji di
