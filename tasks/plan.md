@@ -9,7 +9,7 @@ Halaman teknis baru `web/monitor.html` untuk node sensor RC522 + HX711. Isinya g
 ## Kondisi awal (diperiksa 26 November 2026)
 
 - `cd web && npm test`: 46 tes lulus.
-- Proyek bukan repo git; tidak ada commit di rencana ini. Titik cek memakai hasil tes dan pemeriksaan browser.
+- Saat itu folder kerja belum berupa repo git, sehingga titik cek memakai hasil tes dan pemeriksaan browser. Sejak 11 Desember 2026 pekerjaan hanya dilakukan di repo git `rfid-v1`.
 - Belum ada `tasks/plan.md` atau `tasks/todo.md` sebelumnya.
 - Playwright Chromium 1248 terpasang di `%LOCALAPPDATA%\ms-playwright`; tidak ada skrip Playwright di repo.
 - `web/tools/static.mjs` belum mengenali `.woff2`; `chart.js` menulis label sumbu `kg` dan font `system-ui` langsung di kode.
@@ -89,7 +89,7 @@ T3–T6 tidak bergantung pada T1–T2 dan bisa dikerjakan paralel. T8 dan T9 tid
 | Kuota localStorage | Rendah | Sampel ringkas (±70 KB per 30 menit), batas 20 sesi, `try/catch`, tidak ada hapus otomatis |
 | 3D berat di iframe laptop teman | Sedang | Render hanya saat berubah, pixel ratio ≤ 1,5, `&3d=0` |
 | Firewall, *client isolation*, *mixed content* di jaringan demo | Sedang | Daftar cek di `web/README.md`; tidak bisa diverifikasi tanpa laptop teman |
-| `base.css` Monolith memengaruhi halaman lain | Rendah | Hanya dimuat oleh `monitor.html` |
+| `base.css` Monolith memengaruhi halaman lain | Rendah | Awalnya hanya dimuat oleh `monitor.html`. Sejak 30 November `index.html` juga memakai Monolith, dan kedua halaman diverifikasi ulang (`docs/CHANGELOG.md`) |
 
 ## Pertanyaan terbuka
 

@@ -295,7 +295,6 @@ Tambahan di luar rencana awal:
 - [x] `monitor.html?demo=1` dengan drift 6 g/mnt (lewat isian drift di bilah demo): sesi `drift kosong` 5 menit berhenti otomatis setelah 301 dtk dengan 284 sampel. Drift raw +29,0 g (−14.030 counts), drift berat +0,2 g, tanpa peringatan; angka ini sama dengan tes integrasi T7. Ekspor CSV (284 baris) dan PNG berhasil.
 - [x] `index.html?demo=1` tanpa error console. Grafik `WeightChart` tanpa opsi tetap identik piksel dengan acuan sebelum T9.
 - [ ] Tinjau bersama pengguna. Opsional: pengguna menjalankan satu sesi dengan ESP32 fisik.
-- [ ] Tinjau bersama pengguna. Opsional: pengguna menjalankan satu sesi dengan ESP32 fisik.
 
 ---
 
@@ -390,7 +389,7 @@ Tambahan di luar rencana awal:
 
 **Kriteria penerimaan:**
 - [ ] `web/README.md`: cara membuka monitor, sesi uji dan ekspor, contoh iframe embed, dan daftar cek jaringan (firewall, *client isolation*, *mixed content*).
-- [ ] CLAUDE.md bagian 13 mendapat subbagian monitor sensor dengan status verifikasi yang jujur: hasil T16 dan "belum diuji di hardware".
+- [ ] Status verifikasi yang jujur (hasil T16 dan "belum diuji di hardware") dicatat di tabel `docs/status-dan-uji.md`, bukan di `CLAUDE.md`.
 - [ ] Status di spec berubah dari "belum diimplementasikan" menjadi status sebenarnya.
 
 **Verifikasi:**
@@ -398,7 +397,7 @@ Tambahan di luar rencana awal:
 
 **Ketergantungan:** T16
 
-**File:** `web/README.md`, `CLAUDE.md`, `docs/superpowers/specs/2026-11-26-monitor-sensor-design.md`
+**File:** `web/README.md`, `docs/status-dan-uji.md`, `docs/superpowers/specs/2026-11-26-monitor-sensor-design.md`
 
 **Ukuran:** S
 
