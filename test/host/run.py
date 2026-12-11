@@ -9,7 +9,9 @@ here = Path(__file__).resolve().parent
 compiler = shutil.which("g++")
 if not compiler:
     raise SystemExit("Install g++ and add it to PATH to run the host tests.")
-scenarios = ["startup", "restart", "rfid_offline", "transactions", "unpaired",
+scenarios = ["startup", "restart", "rfid_offline", "rfid_health", "rfid_invalid",
+             "transactions", "unpaired", "indicator_patterns", "indicator_status",
+             "tare_button",
              "busy_timeout", "timeout_recovery", "commands", "kg_noise",
              "saturation", "storage_failure", "wraparound", "indicators", "indicators_wrap",
              "buzzer_failure", "glitch", "drift"]

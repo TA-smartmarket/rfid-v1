@@ -14,13 +14,18 @@ constexpr uint8_t RFID_RST = 18;
 constexpr uint8_t RFID_SCK = 22;
 constexpr uint8_t RFID_MISO = 19;
 constexpr uint8_t RFID_MOSI = 21;
-constexpr uint8_t HX_DOUT = 15;
-constexpr uint8_t HX_SCK = 4;
-constexpr uint8_t LED_PIN = 25;
-constexpr uint8_t BUZZER_PIN = 26;
+constexpr uint8_t HX_DOUT = 32;
+constexpr uint8_t HX_SCK = 33;
+constexpr uint8_t LED_PIN = 27;
+constexpr uint8_t BUZZER_PIN = 13;
 constexpr uint8_t BUZZER_CHANNEL = 0;
-constexpr uint32_t INDICATOR_MS = 300;
-constexpr unsigned int BUZZER_HZ = 2000;  // Nada untuk buzzer pasif melalui driver.
+// PWM 2 kHz membunyikan buzzer pasif; buzzer aktif tetap berbunyi dengan sinyal ini.
+constexpr unsigned int BUZZER_HZ = 2000;
+constexpr uint32_t BLINK_FAULT_MS = 125;      // Status sensor error: kedip 4x/detik.
+constexpr uint32_t BLINK_NOT_READY_MS = 500;  // Status belum siap: kedip 1x/detik.
+constexpr uint8_t TARE_BUTTON_PIN = 25;       // Tombol ke GND, pull-up internal.
+constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
+constexpr uint32_t TARE_HOLD_MS = 2000;       // Tekan lama agar tidak ter-TARE tanpa sengaja.
 constexpr char DEVICE_ID[] = "TROLLEY_SENSOR_01";
 
 constexpr uint8_t WINDOW_SIZE = 10;
@@ -31,6 +36,7 @@ constexpr uint32_t TAG_TIMEOUT_MS = 10000;
 constexpr uint32_t HX_TIMEOUT_MS = 1500;
 constexpr uint32_t RFID_POLL_MS = 50;
 constexpr uint32_t RFID_COOLDOWN_MS = 1200;
+constexpr uint32_t RFID_HEALTH_MS = 2000;     // Interval cek koneksi RC522.
 constexpr uint32_t LOG_INTERVAL_MS = 1000;
 constexpr uint32_t TX_INTERVAL_MS = 5000;
 constexpr uint8_t SATURATION_CONFIRM = 3;     // Sampel jenuh berturut-turut sebelum dianggap nyata.
@@ -70,6 +76,7 @@ bool baselineValid = false;
 uint32_t lastHxMs = 0;
 uint32_t stableSinceMs = 0;
 uint32_t lastRfidPollMs = 0;
+uint32_t lastRfidHealthMs = 0;
 uint32_t lastUidMs = 0;
 uint32_t lastLogMs = 0;
 uint32_t lastTxMs = 0;
@@ -84,25 +91,51 @@ struct PendingScan {
   uint32_t scannedAtMs = 0;
 };
 PendingScan pending;
-bool indicatorActive = false;
 bool buzzerReady = false;
-uint32_t indicatorStartedMs = 0;
 
-void signalItemAdded() {
-  indicatorStartedMs = millis();
-  indicatorActive = true;
-  digitalWrite(LED_PIN, HIGH);
-  if (buzzerReady) ledcWrite(BUZZER_CHANNEL, 128); // Duty 50% pada resolusi 8 bit.
-}
+bool buttonPressed = false;        // Status tombol setelah debounce.
+bool buttonRawLast = false;
+uint32_t buttonChangedMs = 0;      // Waktu pembacaan mentah terakhir berubah.
+uint32_t buttonPressedSinceMs = 0;
+bool tareFiredThisPress = false;   // Satu penekanan hanya memicu satu TARE.
 
-void serviceIndicators() {
-  if (indicatorActive &&
-      static_cast<uint32_t>(millis() - indicatorStartedMs) >= INDICATOR_MS) {
-    digitalWrite(LED_PIN, LOW);
-    if (buzzerReady) ledcWrite(BUZZER_CHANNEL, 0);
-    indicatorActive = false;
-  }
-}
+// Pola indikator: durasi nyala/mati bergantian dalam ms, dimulai dari nyala.
+// Pola baru hanya menggantikan pola yang sedang berjalan jika prioritasnya sama atau lebih tinggi.
+struct IndicatorPattern {
+  uint8_t priority;
+  uint8_t stepCount;
+  uint16_t steps[5];
+};
+constexpr IndicatorPattern PATTERN_READY = {0, 1, {50}};
+constexpr IndicatorPattern PATTERN_ADDED = {1, 1, {300}};
+constexpr IndicatorPattern PATTERN_REMOVED = {1, 3, {100, 100, 100}};
+constexpr IndicatorPattern PATTERN_WARNING = {2, 5, {60, 60, 60, 60, 60}};
+constexpr IndicatorPattern PATTERN_ALARM = {3, 5, {400, 200, 400, 200, 400}};
+constexpr IndicatorPattern PATTERN_FAULT = {4, 1, {1000}};
+
+struct EventIndicator {
+  const char *event;
+  const IndicatorPattern *pattern;
+};
+// Event yang tidak tercantum (RFID_SCAN, TARE_OK, TELEMETRY, ...) tidak berbunyi.
+const EventIndicator EVENT_INDICATORS[] = {
+  {"ITEM_ADDED", &PATTERN_ADDED},
+  {"ITEM_REMOVED", &PATTERN_REMOVED},
+  {"RFID_INVALID", &PATTERN_WARNING},
+  {"RFID_BUSY", &PATTERN_WARNING},
+  {"RFID_SCAN_UNVERIFIED", &PATTERN_WARNING},
+  {"TAG_TIMEOUT", &PATTERN_WARNING},
+  {"WEIGHT_CHANGED_UNPAIRED", &PATTERN_ALARM},
+  {"HX711_TIMEOUT", &PATTERN_FAULT},
+  {"HX711_SATURATION", &PATTERN_FAULT},
+  {"RFID_OFFLINE", &PATTERN_FAULT},
+};
+
+const IndicatorPattern *activePattern = nullptr;
+uint8_t patternStep = 0;
+uint32_t patternStepStartedMs = 0;
+bool ledOn = false;
+bool buzzerOn = false;
 
 // Deklarasi eksplisit agar default argument juga aman saat disalin ke .ino.
 void sendToServerPlaceholder(const char *event, const char *uid = nullptr,
@@ -124,6 +157,56 @@ void resetWindow() {
   baselineValid = false;
 }
 
+// Menulis pin hanya saat keadaan berubah.
+void setIndicator(bool led, bool buzzer) {
+  if (led != ledOn) {
+    digitalWrite(LED_PIN, led ? HIGH : LOW);
+    ledOn = led;
+  }
+  if (buzzer != buzzerOn) {
+    if (buzzerReady) ledcWrite(BUZZER_CHANNEL, buzzer ? 128 : 0);  // Duty 50% pada 8 bit.
+    buzzerOn = buzzer;
+  }
+}
+
+void playPattern(const IndicatorPattern &pattern) {
+  if (activePattern != nullptr && pattern.priority < activePattern->priority) return;
+  activePattern = &pattern;
+  patternStep = 0;
+  patternStepStartedMs = millis();
+  setIndicator(true, true);
+}
+
+void playEventIndicator(const char *event) {
+  for (const EventIndicator &entry : EVENT_INDICATORS) {
+    if (strcmp(event, entry.event) == 0) {
+      playPattern(*entry.pattern);
+      return;
+    }
+  }
+}
+
+// Pola event diputar lebih dulu. Tanpa pola, LED menampilkan status (buzzer diam):
+// kedip cepat = sensor error, kedip pelan = belum siap, mati = siap.
+void serviceIndicators() {
+  const uint32_t now = millis();
+  // Lewati beberapa langkah sekaligus bila loop sempat tertahan.
+  while (activePattern != nullptr &&
+         static_cast<uint32_t>(now - patternStepStartedMs) >= activePattern->steps[patternStep]) {
+    patternStepStartedMs += activePattern->steps[patternStep];
+    if (++patternStep >= activePattern->stepCount) activePattern = nullptr;
+  }
+  if (activePattern != nullptr) {
+    const bool on = patternStep % 2 == 0;
+    setIndicator(on, on);
+    return;
+  }
+  uint32_t blinkMs = 0;
+  if (!hxOnline || hxSaturated || !rfidOnline) blinkMs = BLINK_FAULT_MS;
+  else if (!weightAvailable() || !baselineValid) blinkMs = BLINK_NOT_READY_MS;
+  setIndicator(blinkMs != 0 && (now / blinkMs) % 2 == 0, false);
+}
+
 long median3(long a, long b, long c) {
   if (a > b) {
     const long t = a;
@@ -137,6 +220,8 @@ long median3(long a, long b, long c) {
 // Boundary TX. Fungsi ini HANYA mencetak: tidak mengirim ke ESP lain.
 void sendToServerPlaceholder(const char *event, const char *uid,
                              bool hasDelta, float deltaG) {
+  // Indikator lokal. Pertahankan baris ini saat transport asli menggantikan isi fungsi.
+  playEventIndicator(event);
   Serial.println("[TX-SIMULASI] Data sudah ditransfer ke ESP utama "
                  "(SIMULASI; hanya Serial Monitor).");
   Serial.printf("{\"device_id\":\"%s\",\"seq\":%lu,\"uptime_ms\":%lu,"
@@ -277,6 +362,7 @@ void serviceWeightEvents() {
   if (!baselineValid) {
     baselineG = weightG;
     baselineValid = true;
+    playPattern(PATTERN_READY);
     Serial.println("[SISTEM] Berat acuan siap. Scan satu tag, lalu ubah beban.");
     return;
   }
@@ -290,7 +376,6 @@ void serviceWeightEvents() {
 
   if (pending.active) {
     if (delta > 0) {
-      signalItemAdded();
       Serial.printf("\n*** [ITEM_ADDED] UID=%s | bertambah=%.3f kg | total=%.3f kg ***\n",
                     pending.uid, delta / 1000.0, weightG / 1000.0);
     }
@@ -301,6 +386,101 @@ void serviceWeightEvents() {
     sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED", nullptr, true, delta);
   }
   baselineG = weightG;  // Perubahan ini hanya dilaporkan sekali.
+}
+
+const char *rc522ChipName(byte version) {
+  switch (version) {
+    case 0x91: return "MFRC522 v1.0";
+    case 0x92: return "MFRC522 v2.0";
+    case 0x88: return "FM17522 (klon)";
+    case 0xB2:
+    case 0x12: return "klon RC522";
+    default: return "tidak dikenal";
+  }
+}
+
+bool rfidAntennaOn() {
+  return (rfid.PCD_ReadRegister(MFRC522::TxControlReg) & 0x03) == 0x03;
+}
+
+// VersionReg hanya menguji arah baca SPI. Pola ditulis ke ModWidthReg (tidak
+// diatur PCD_Init) lalu dibaca balik agar MOSI ikut teruji; nilai asli dikembalikan.
+bool checkRfidReader(bool verbose) {
+  const byte version = rfid.PCD_ReadRegister(MFRC522::VersionReg);
+  const bool responds = version != 0x00 && version != 0xFF;
+  bool spiOk = responds;
+  if (responds) {
+    const byte original = rfid.PCD_ReadRegister(MFRC522::ModWidthReg);
+    const byte patterns[] = {0x55, 0xAA};
+    for (const byte pattern : patterns) {
+      rfid.PCD_WriteRegister(MFRC522::ModWidthReg, pattern);
+      if (rfid.PCD_ReadRegister(MFRC522::ModWidthReg) != pattern) spiOk = false;
+    }
+    rfid.PCD_WriteRegister(MFRC522::ModWidthReg, original);
+  }
+  if (!verbose) return spiOk;
+
+  if (!responds) {
+    Serial.printf("[RFID] RC522 tidak merespons (VersionReg=0x%02X). Cek 3V3, GND, "
+                  "SDA->23, SCK->22, MOSI->21, MISO->19, RST->18.\n", version);
+  } else if (!spiOk) {
+    Serial.printf("[RFID] VersionReg=0x%02X, tetapi tes tulis-baca SPI gagal. "
+                  "Cek MOSI->21, MISO->19, SDA->23; pendekkan kabel SPI.\n", version);
+  } else {
+    // Bit 6..4 RFCfgReg: kode gain 0..7 dalam dB (datasheet MFRC522).
+    static const uint8_t gainDb[] = {18, 23, 18, 23, 33, 38, 43, 48};
+    Serial.printf("[RFID] Chip %s (VersionReg=0x%02X); tes tulis-baca SPI OK; "
+                  "antena %s; gain %u dB.\n", rc522ChipName(version), version,
+                  rfidAntennaOn() ? "ON" : "OFF",
+                  static_cast<unsigned int>(gainDb[(rfid.PCD_GetAntennaGain() >> 4) & 0x07]));
+  }
+  return spiOk;
+}
+
+void reinitRfid() {
+  rfid.PCD_Init();
+  const bool ok = checkRfidReader(true);
+  if (rfidOnline && !ok) sendToServerPlaceholder("RFID_OFFLINE");
+  rfidOnline = ok;
+  lastRfidHealthMs = millis();
+}
+
+// Cek berkala: reader putus dilaporkan sekali; reader yang merespons lagi
+// atau antenanya mati (register kembali default setelah putus daya) diinisialisasi ulang.
+void serviceRfidHealth() {
+  const uint32_t now = millis();
+  if (static_cast<uint32_t>(now - lastRfidHealthMs) < RFID_HEALTH_MS) return;
+  lastRfidHealthMs = now;
+  if (!checkRfidReader(false)) {
+    if (rfidOnline) {
+      rfidOnline = false;
+      sendToServerPlaceholder("RFID_OFFLINE");
+      Serial.println("[RFID] RC522 tidak merespons. Cek kabel; reader diinisialisasi "
+                     "ulang otomatis saat tersambung lagi.");
+    }
+    return;
+  }
+  if (rfidOnline && rfidAntennaOn()) return;
+  Serial.println(rfidOnline ? "[RFID] Antena mati, reader kemungkinan ter-reset. Inisialisasi ulang."
+                            : "[RFID] RC522 merespons lagi. Inisialisasi ulang.");
+  reinitRfid();
+}
+
+// UID dipakai sebagai identitas barang. nullptr berarti UID valid.
+const char *uidProblem(const byte *bytes, uint8_t size) {
+  if (size != 4 && size != 7 && size != 10) return "panjang UID harus 4, 7, atau 10 byte";
+  bool allZero = true;
+  bool allFf = true;
+  for (uint8_t i = 0; i < size; ++i) {
+    allZero = allZero && bytes[i] == 0x00;
+    allFf = allFf && bytes[i] == 0xFF;
+  }
+  if (allZero || allFf) return "UID berisi 00 atau FF semua, kemungkinan salah baca SPI";
+  // ISO/IEC 14443-3: UID 4 byte berawalan 08 adalah random ID (HP, kartu tertentu).
+  if (size == 4 && bytes[0] == 0x08) {
+    return "UID acak (berawalan 08) berubah setiap scan, tidak bisa menjadi identitas barang";
+  }
+  return nullptr;
 }
 
 void serviceRfid() {
@@ -318,6 +498,7 @@ void serviceRfid() {
                static_cast<unsigned int>(rfid.uid.uidByte[i]));
     }
   }
+  const char *problem = uidProblem(rfid.uid.uidByte, uidSize);
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
   if (uid[0] == '\0') return;
@@ -326,6 +507,13 @@ void serviceRfid() {
   strcpy(lastUid, uid);
   lastUidMs = now;
   Serial.printf("\n*** [RFID TERBACA] UID=%s ***\n", uid);
+
+  // Validasi sebelum RFID_BUSY/RFID_SCAN: UID tidak valid tidak pernah dipasangkan dengan berat.
+  if (problem != nullptr) {
+    sendToServerPlaceholder("RFID_INVALID", uid);
+    Serial.printf("[RFID] UID ditolak: %s.\n", problem);
+    return;
+  }
 
   if (pending.active) {
     sendToServerPlaceholder("RFID_BUSY", uid);
@@ -347,13 +535,52 @@ void serviceRfid() {
 }
 
 void printHelp() {
-  Serial.println("HELP | STATUS | TARE | CAL <berat_gram>");
+  Serial.println("HELP | STATUS | TARE | CAL <berat_gram> | RFID");
   Serial.println("RX PING | RX GET_STATUS | RX TARE");
   Serial.println("Akhiri perintah dengan Newline. TARE hanya saat platform kosong.");
+  Serial.println("Tombol GPIO25: tahan 2 detik = TARE (platform kosong).");
   Serial.println("Tampilan berat dalam kg; CAL dan field JSON weight_g/delta_g dalam gram.");
   Serial.println("Uji sementara iPhone 13 biasa tanpa aksesori: TARE kosong, taruh HP, CAL 174.");
   Serial.println("174 g adalah massa nominal; gunakan beban terukur untuk kalibrasi akurat.");
   Serial.println("Faktor disimpan jika NVS berhasil. Setelah restart cukup TARE saat kosong.");
+}
+
+// Dipakai perintah TARE (Serial dan RX) serta tombol GPIO25; syaratnya sama.
+bool tryTare() {
+  if (pending.active || !hxOnline || sampleCount != WINDOW_SIZE ||
+      (calibrated && rawRange / fabs(scaleFactor) > STABLE_BAND_G)) {
+    Serial.println("\n*** [TARE DITOLAK] Tunggu sampel penuh, berat diam, "
+                   "dan scan selesai. ***");
+    return false;
+  }
+  rawOffset = rawMean;
+  tared = true;
+  resetWindow();
+  Serial.printf("\n*** [TARE OK] Offset=%.0f counts. Tunggu pembacaan stabil lagi. ***\n", rawOffset);
+  sendToServerPlaceholder("TARE_OK");
+  return true;
+}
+
+// Tahan tombol TARE_HOLD_MS: TARE dijalankan sekali saat batas waktu tercapai,
+// selagi tombol masih ditekan. TARE yang ditolak dibunyikan dengan pola peringatan.
+void serviceTareButton() {
+  const uint32_t now = millis();
+  const bool raw = digitalRead(TARE_BUTTON_PIN) == LOW;
+  if (raw != buttonRawLast) {
+    buttonRawLast = raw;
+    buttonChangedMs = now;
+  }
+  if (raw != buttonPressed &&
+      static_cast<uint32_t>(now - buttonChangedMs) >= BUTTON_DEBOUNCE_MS) {
+    buttonPressed = raw;
+    buttonPressedSinceMs = buttonChangedMs;
+    tareFiredThisPress = false;
+  }
+  if (!buttonPressed || tareFiredThisPress ||
+      static_cast<uint32_t>(now - buttonPressedSinceMs) < TARE_HOLD_MS) return;
+  tareFiredThisPress = true;
+  Serial.println("[TOMBOL] Tekan lama: TARE.");
+  if (!tryTare()) playPattern(PATTERN_WARNING);
 }
 
 void handleCommand(char *command, bool fromServer) {
@@ -363,18 +590,10 @@ void handleCommand(char *command, bool fromServer) {
     sendToServerPlaceholder("PONG");
   } else if (strcmp(command, "HELP") == 0 && !fromServer) {
     printHelp();
+  } else if (strcmp(command, "RFID") == 0 && !fromServer) {
+    reinitRfid();  // Inisialisasi ulang dan cetak hasil validasi reader.
   } else if (strcmp(command, "TARE") == 0) {
-    if (pending.active || !hxOnline || sampleCount != WINDOW_SIZE ||
-        (calibrated && rawRange / fabs(scaleFactor) > STABLE_BAND_G)) {
-      Serial.println("\n*** [TARE DITOLAK] Tunggu sampel penuh, berat diam, "
-                     "dan scan selesai. ***");
-      return;
-    }
-    rawOffset = rawMean;
-    tared = true;
-    resetWindow();
-    Serial.printf("\n*** [TARE OK] Offset=%.0f counts. Tunggu pembacaan stabil lagi. ***\n", rawOffset);
-    sendToServerPlaceholder("TARE_OK");
+    tryTare();
   } else if (strncmp(command, "CAL ", 4) == 0 && !fromServer) {
     char *end = nullptr;
     const float knownMassG = strtof(command + 4, &end);
@@ -475,6 +694,7 @@ void servicePeriodicOutput() {
 void setup() {
   pinMode(LED_PIN, OUTPUT);
   pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(TARE_BUTTON_PIN, INPUT_PULLUP);
   digitalWrite(LED_PIN, LOW);
   digitalWrite(BUZZER_PIN, LOW);
   Serial.begin(115200);
@@ -499,7 +719,8 @@ void setup() {
   rfid.PCD_Init();
   delay(4);
   const byte version = rfid.PCD_ReadRegister(MFRC522::VersionReg);
-  rfidOnline = version != 0x00 && version != 0xFF;
+  rfidOnline = checkRfidReader(true);
+  lastRfidHealthMs = millis();
   Serial.printf("RC522 VersionReg=0x%02X; komunikasi awal=%s\n", version,
                 rfidOnline ? "terdeteksi" : "gagal, cek wiring");
   scale.begin(HX_DOUT, HX_SCK);  // Channel A, gain 128.
@@ -512,6 +733,8 @@ void loop() {
   serviceHx711();
   serviceWeightEvents();  // Laporkan perubahan lama sebelum menerima scan baru.
   serviceSerial();
+  serviceTareButton();
+  serviceRfidHealth();
   serviceRfid();
   servicePeriodicOutput();
   delay(2);

@@ -10,13 +10,19 @@ using byte = uint8_t;
 static uint32_t nowMs = 0;
 uint32_t millis() { return nowMs; }
 void delay(uint32_t ms) { nowMs += ms; }
-constexpr int OUTPUT = 1, LOW = 0, HIGH = 1;
+constexpr int OUTPUT = 1, INPUT_PULLUP = 2, LOW = 0, HIGH = 1;
 static int pinLevels[40] = {}, pinModes[40] = {};
+static bool pinDrivenLow[40] = {};  // true: tombol menarik pin ke GND.
 static unsigned toneFrequency = 0, toneCalls = 0;
 static bool ledcConfigured = false, ledcAttached = false, ledcSetupOk = true;
 static unsigned ledcFrequency = 0;
 void pinMode(uint8_t pin, int mode) { pinModes[pin] = mode; }
 void digitalWrite(uint8_t pin, int level) { pinLevels[pin] = level; }
+// Pin yang tidak ditarik ke GND hanya terbaca HIGH bila pull-up aktif.
+int digitalRead(uint8_t pin) {
+  if (pinDrivenLow[pin]) return LOW;
+  return pinModes[pin] == INPUT_PULLUP ? HIGH : LOW;
+}
 double ledcSetup(uint8_t channel, double frequency, uint8_t bits) {
   assert(channel == 0 && bits == 8);
   ledcConfigured = ledcSetupOk;
@@ -24,7 +30,7 @@ double ledcSetup(uint8_t channel, double frequency, uint8_t bits) {
   return ledcSetupOk ? frequency : 0;
 }
 void ledcAttachPin(uint8_t pin, uint8_t channel) {
-  assert(ledcConfigured && pin == 26 && channel == 0);
+  assert(ledcConfigured && pin == 13 && channel == 0);
   ledcAttached = true;
 }
 void ledcWrite(uint8_t channel, uint32_t duty) {
@@ -60,13 +66,21 @@ struct HX711 {
 };
 
 struct MFRC522 {
-  enum { VersionReg };
+  enum PCD_Register { VersionReg, TxControlReg, ModWidthReg, RFCfgReg };
   struct { byte size = 0; byte uidByte[10] = {}; } uid;
   bool present = false;
   byte version = 0x92;
+  bool writeOk = true;  // false: jalur tulis SPI (MOSI) putus.
+  byte registers[4] = {0, 0x80, 0x26, 0x48};  // Nilai reset; antena mati sampai PCD_Init.
+  unsigned initCalls = 0;
   MFRC522(int, int) {}
-  void PCD_Init() {}
-  byte PCD_ReadRegister(int) { return version; }
+  void PCD_Init() {
+    ++initCalls;
+    if (writeOk) registers[TxControlReg] |= 0x03;  // PCD_AntennaOn().
+  }
+  byte PCD_ReadRegister(PCD_Register reg) { return reg == VersionReg ? version : registers[reg]; }
+  void PCD_WriteRegister(PCD_Register reg, byte value) { if (writeOk) registers[reg] = value; }
+  byte PCD_GetAntennaGain() { return registers[RFCfgReg] & 0x70; }
   bool PICC_IsNewCardPresent() { return present; }
   bool PICC_ReadCardSerial() { return present; }
   void PICC_HaltA() { present = false; }
