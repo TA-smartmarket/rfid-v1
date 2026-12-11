@@ -39,7 +39,7 @@ Riwayat node sensor dan dashboard web, diurutkan dari yang terlama. Status terki
 
 ## 26 November 2026
 
-- Spec dan rencana monitor sensor `web/monitor.html` (`docs/superpowers/specs/2026-11-26-monitor-sensor-design.md`, `tasks/`). T1–T12 diselesaikan sesudahnya; titik cek B di `tasks/todo.md` mencatat 148 unit test lulus.
+- Spec dan rencana monitor sensor `web/monitor.html` (`docs/superpowers/specs/2026-11-26-monitor-sensor-design.md`, `tasks/2026-11-26-monitor-sensor/`). T1–T12 diselesaikan sesudahnya; titik cek B di `tasks/todo.md` mencatat 148 unit test lulus.
 
 ## 30 November 2026 (commit `2daa299`)
 

@@ -83,4 +83,4 @@ Pin lama (HX711 di DOUT 15 dan SCK 4, LED di 25, buzzer di 26) hanya ada di `doc
 | `docs/arsitektur.md`, `docs/arsitektur.drawio` | Diagram arsitektur dan placeholder integrasi |
 | `web/README.md` | Dashboard 3D, monitor sensor, bridge, Node-RED, katalog produk |
 | `test/host/README.md` | Cakupan dan batas tes host firmware |
-| `tasks/plan.md`, `tasks/todo.md` | Rencana monitor sensor; T13–T17 masih terbuka |
+| `tasks/` | Rencana implementasi per tanggal (`tasks/README.md`); rencana monitor sensor T13–T17 masih terbuka |

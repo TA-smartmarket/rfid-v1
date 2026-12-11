@@ -1,6 +1,6 @@
 # Tugas: monitor sensor (`web/monitor.html`)
 
-Rencana: `tasks/plan.md`. Spec: `docs/superpowers/specs/2026-11-26-monitor-sensor-design.md`.
+Rencana: `plan.md` di folder yang sama. Spec: `docs/superpowers/specs/2026-11-26-monitor-sensor-design.md`.
 
 Semua perintah dijalankan dari `web/`. Proyek tidak punya build step; "build" berarti halaman dimuat tanpa error console.
 

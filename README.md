@@ -16,7 +16,7 @@ platformio.ini         board, library, dan kecepatan monitor
 test/host/             tes logika firmware di PC dengan mock Arduino/driver
 web/                   dashboard troli 3D, monitor sensor, bridge, dan flow Node-RED
 docs/                  dokumentasi (lihat daftar di bawah)
-tasks/                 rencana dan daftar tugas dashboard web
+tasks/                 rencana implementasi per tanggal (lihat tasks/README.md)
 CLAUDE.md              instruksi kerja untuk Claude Code
 ```
 

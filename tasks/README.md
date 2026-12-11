@@ -1,0 +1,8 @@
+# Rencana implementasi
+
+Setiap rencana disimpan di folder bertanggal `YYYY-MM-DD-<topik>/`, berisi `plan.md` (keputusan, urutan, risiko) dan `todo.md` (tugas dengan kriteria penerimaan dan titik cek). Rencana yang masih memiliki tugas terbuka tidak ditimpa; rencana baru dibuat di folder baru.
+
+| Folder | Spec | Status |
+| --- | --- | --- |
+| [`2026-11-26-monitor-sensor/`](2026-11-26-monitor-sensor/) | `docs/superpowers/specs/2026-11-26-monitor-sensor-design.md` | T1–T12 selesai; T13–T17 terbuka |
+| [`2026-12-11-kalibrasi-wizard/`](2026-12-11-kalibrasi-wizard/) | `docs/superpowers/specs/2026-12-11-kalibrasi-wizard-design.md` | Rencana disusun; belum dikerjakan |

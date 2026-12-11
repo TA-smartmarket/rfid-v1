@@ -1,6 +1,6 @@
 # Rencana implementasi: monitor sensor (`web/monitor.html`)
 
-Dibuat 26 November 2026. Sumber: `docs/superpowers/specs/2026-11-26-monitor-sensor-design.md` (selanjutnya "spec"). Detail tiap tugas ada di `tasks/todo.md`.
+Dibuat 26 November 2026. Sumber: `docs/superpowers/specs/2026-11-26-monitor-sensor-design.md` (selanjutnya "spec"). Detail tiap tugas ada di `todo.md` di folder yang sama.
 
 ## Ringkasan
 

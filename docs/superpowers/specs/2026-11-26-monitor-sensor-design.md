@@ -1,6 +1,6 @@
 # Desain: monitor sensor RFID + load cell (`web/monitor.html`)
 
-Dibuat 26 November 2026 dari sesi brainstorming. Status per 11 Desember 2026: sebagian diimplementasikan. T1–T12 di `tasks/todo.md` selesai (grafik, sesi uji, ekspor, halaman `monitor.html`); T13–T17 (model 3D rig, mode embed, verifikasi browser lengkap, dokumentasi) belum dikerjakan. Status pengujian ada di `docs/status-dan-uji.md`.
+Dibuat 26 November 2026 dari sesi brainstorming. Status per 11 Desember 2026: sebagian diimplementasikan. T1–T12 di `tasks/2026-11-26-monitor-sensor/todo.md` selesai (grafik, sesi uji, ekspor, halaman `monitor.html`); T13–T17 (model 3D rig, mode embed, verifikasi browser lengkap, dokumentasi) belum dikerjakan. Status pengujian ada di `docs/status-dan-uji.md`.
 
 ## 1. Latar belakang
 
