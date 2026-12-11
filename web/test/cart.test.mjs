@@ -74,6 +74,19 @@ test('TAG_TIMEOUT dan RFID_BUSY', () => {
   assert.equal(t.counters.timeouts, 1);
 });
 
+test('RFID_INVALID dan RFID_OFFLINE dikenali tanpa mengubah keranjang', () => {
+  const t = fresh();
+  t.apply(pl('RFID_SCAN', { uid: 'AA' }), 0);
+  const invalid = t.apply(pl('RFID_INVALID', { uid: '08112233' }), 100);
+  assert.deepEqual(codes(invalid), ['RFID_INVALID']);
+  assert.equal(invalid[0].level, 'warn');
+  assert.equal(t.pending.uid, 'AA');
+  const offline = t.apply(pl('RFID_OFFLINE'), 200);
+  assert.deepEqual(codes(offline), ['RFID_OFFLINE']);
+  assert.equal(offline[0].level, 'error');
+  assert.equal(t.itemList.length, 0);
+});
+
 test('pending kedaluwarsa di sisi web jika TAG_TIMEOUT hilang', () => {
   const t = fresh();
   t.apply(pl('RFID_SCAN', { uid: 'AA' }), 0);

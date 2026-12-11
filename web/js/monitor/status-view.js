@@ -79,7 +79,7 @@ export function sessionChartData(session, gapMs, labelUid = undefined) {
 const EVENT_LEVEL = {
   ITEM_ADDED: 'ok', ITEM_REMOVED: 'ok', TARE_OK: 'ok', CALIBRATION_OK: 'ok', RFID_SCAN: 'info',
   WEIGHT_CHANGED_UNPAIRED: 'warn', TAG_TIMEOUT: 'warn', RFID_BUSY: 'warn', RFID_SCAN_UNVERIFIED: 'warn',
-  HX711_SATURATION: 'danger', HX711_TIMEOUT: 'danger',
+  RFID_INVALID: 'warn', HX711_SATURATION: 'danger', HX711_TIMEOUT: 'danger', RFID_OFFLINE: 'danger',
 };
 const EVENT_GLYPH = {
   ITEM_ADDED: '+', ITEM_REMOVED: '−', WEIGHT_CHANGED_UNPAIRED: '!', TARE_OK: 'T', CALIBRATION_OK: 'C',

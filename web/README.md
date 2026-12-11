@@ -144,6 +144,7 @@ dan muncul peringatan untuk TARE ulang.
 | `ITEM_ADDED` / `ITEM_REMOVED` | Bola jatuh / mengecil, toast, penanda di grafik |
 | `RFID_SCAN` | Bola hantu + hitung mundur; untuk barang yang sudah ada, bolanya berkedip |
 | `WEIGHT_CHANGED_UNPAIRED` | Toast merah, penghitung "tanpa scan", penanda ! di grafik |
+| `RFID_INVALID` / `RFID_OFFLINE` | Toast peringatan (UID ditolak) / error (reader RC522 tidak merespons); keranjang tidak berubah |
 | Berat terukur ≠ jumlah barang (≥ 20 g, stabil) | Peringatan selisih + bola abu "Beban tanpa tag" |
 | Berat keluar beda dari saat masuk | Peringatan `REMOVED_MISMATCH` |
 | UID masuk dua kali / keluar tanpa pernah masuk | Peringatan |

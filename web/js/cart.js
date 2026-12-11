@@ -128,6 +128,13 @@ export class TrolleyState {
         notes.push(note('warn', p.event,
           `Tag ${uid} ditolak: selesaikan scan ${this.pending?.uid ?? 'sebelumnya'} dulu.`, { uid }));
         break;
+      case 'RFID_INVALID':
+        notes.push(note('warn', p.event,
+          `Tag ${uid} ditolak: UID tidak valid sebagai identitas barang (alasan di Konsol).`, { uid }));
+        break;
+      case 'RFID_OFFLINE':
+        notes.push(note('error', p.event, 'RC522 tidak merespons. Cek kabel reader RFID.'));
+        break;
       case 'TAG_TIMEOUT':
         this.counters.timeouts += 1;
         this.pending = null;

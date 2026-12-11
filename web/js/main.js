@@ -108,7 +108,7 @@ function handleNotes(notes) {
     ui.log(n);
     const toastCodes = ['ITEM_ADDED', 'ITEM_REMOVED', 'WEIGHT_CHANGED_UNPAIRED', 'REBOOT',
       'HX711_TIMEOUT', 'HX711_SATURATION', 'REMOVED_MISMATCH', 'REMOVED_UNKNOWN', 'DUPLICATE_UID',
-      'TAG_TIMEOUT', 'RFID_BUSY', 'RFID_SCAN_UNVERIFIED'];
+      'TAG_TIMEOUT', 'RFID_BUSY', 'RFID_SCAN_UNVERIFIED', 'RFID_INVALID', 'RFID_OFFLINE'];
     if (toastCodes.includes(n.code)) ui.toast(withProductName(n));
     if (n.code === 'ITEM_ADDED') beep('add');
     else if (n.code === 'ITEM_REMOVED') beep('remove');
