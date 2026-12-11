@@ -32,6 +32,7 @@
       <button class="btn" id="btnDemo" type="button" data-icon="play">Demo</button>
       <button class="btn" id="btnWs" type="button" data-icon="wifi">WebSocket</button>
       <button class="btn ghost" id="btnStop" type="button" data-icon="square" hidden>Putus</button>
+      <button class="btn ghost" id="btnBug" type="button" title="Simpan laporan bug ke logs/bug/">Laporkan bug</button>
     </div>
   </header>
 
@@ -172,6 +173,7 @@
           <span class="console-filters">
             <label class="check"><input type="checkbox" id="hideSensor" checked> sembunyikan [SENSOR]</label>
             <label class="check"><input type="checkbox" id="hideTelemetry" checked> sembunyikan TELEMETRY</label>
+            <span class="log-chip" id="logChip" data-mode="off">LOG DISK · mati</span>
           </span>
         </div>
         <div class="console-out" id="consoleOut" role="log" tabindex="0" aria-label="Konsol serial: satu baris per kejadian, klik baris event untuk JSON mentah"></div>

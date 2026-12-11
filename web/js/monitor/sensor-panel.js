@@ -10,8 +10,8 @@ import {
   createSensorState, applyLine, setConnection, toConnection, beginReplay, endReplay,
 } from './sensor-state.js';
 import { MONITOR_MARKERS, markToChartEvent, sessionChartData } from './status-view.js';
-import { GAP_MS, isActive } from './session.js';
-import { createSessionPanel, formatDuration } from './session-panel.js';
+import { GAP_MS, isActive, summarize, SESSION_TYPES } from './session.js';
+import { createSessionPanel, formatDuration, summaryView } from './session-panel.js';
 import { sessionFileBase } from './session-export.js';
 import { sessionPng, downloadBlob } from './session-png.js';
 
@@ -22,7 +22,9 @@ const SERIES = ['weight', 'raw', 'noise'];
 
 // onLog(glyph, level, text, t): pesan sesi untuk log halaman ('info' | 'warn' | 'danger').
 // labelUid(uid): teks pengganti UID pada penanda grafik, mis. nama produk.
-export function createSensorPanel({ onLog, font = undefined, labelUid = (uid) => uid }) {
+// onSessionStop({ session, view, typeLabel, factor, makePng }): sesi berhenti; makePng() -> Promise<Blob>
+// menggambar grafik sesi tanpa mengunduh, lalu kembali ke tampilan sebelumnya.
+export function createSensorPanel({ onLog, font = undefined, labelUid = (uid) => uid, onSessionStop = null }) {
   const $ = (id) => document.getElementById(id);
   let state = createSensorState();
   let replaying = false;
@@ -105,14 +107,16 @@ export function createSensorPanel({ onLog, font = undefined, labelUid = (uid) =>
   }
   $('btnLive').addEventListener('click', showLive);
 
-  async function exportPng(session, view) {
+  // PNG grafik sesi. restore: kembali ke tampilan sebelumnya (dipakai saat menyimpan otomatis).
+  async function sessionPngBlob(session, view, { restore = false } = {}) {
+    const before = viewing;
     const data = showSession(session);
     for (const c of allCharts) c.draw();   // gambar sekarang, jangan tunggu frame berikutnya
     // Keterangan hanya untuk jenis penanda yang muncul di sesi ini.
     const legend = [...new Set(data.events.map((e) => e.type))]
       .map((type) => `${MONITOR_MARKERS[type].glyph} ${MONITOR_MARKERS[type].label}`);
     try {
-      const blob = await sessionPng({
+      return await sessionPng({
         title: `SESI · ${session.name}`,
         view,
         legend,
@@ -122,7 +126,17 @@ export function createSensorPanel({ onLog, font = undefined, labelUid = (uid) =>
           { caption: 'NOISE_PP (g)', canvas: charts.noise.canvas },
         ],
       });
-      downloadBlob(`${sessionFileBase(session)}.png`, blob);
+    } finally {
+      if (restore) {
+        if (before && before !== session) showSession(before);
+        else if (!before) showLive();
+      }
+    }
+  }
+
+  async function exportPng(session, view) {
+    try {
+      downloadBlob(`${sessionFileBase(session)}.png`, await sessionPngBlob(session, view));
     } catch (err) {
       onLog('!', 'danger', `png gagal · ${err.message}`);
     }
@@ -134,6 +148,14 @@ export function createSensorPanel({ onLog, font = undefined, labelUid = (uid) =>
     // Sesi yang masih merekam ditampilkan lewat grafik live.
     onShow: (s) => (s && !isActive(s) ? showSession(s) : showLive()),
     onExportPng: exportPng,
+    onStop: (session) => {
+      if (!onSessionStop) return;
+      const view = summaryView(session, summarize(session), Date.now());
+      onSessionStop({
+        session, view, typeLabel: SESSION_TYPES[session.type]?.label ?? session.type, factor: state.factor,
+        makePng: () => sessionPngBlob(session, view, { restore: true }),
+      });
+    },
   });
 
   // Teks di kepala grafik: live, sedang merekam, atau rentang sesi yang dibuka.

@@ -90,7 +90,8 @@ const newId = (t) => `${t.toString(36)}-${Math.random().toString(36).slice(2, 6)
 // onLog(glyph, level, text): baris untuk log event.
 // onShow(session | null): sesi yang dipilih berganti; main.js mengatur grafik.
 // onExportPng(session, view): main.js menggambar grafik sesi lalu menyusun PNG.
-export function createSessionPanel({ getFactor, onLog, onShow, onExportPng }) {
+// onStop(session): sesi berhenti (manual, durasi, atau terhenti); dipakai untuk menyimpan jurnal ke disk.
+export function createSessionPanel({ getFactor, onLog, onShow, onExportPng, onStop = () => {} }) {
   const $ = (id) => document.getElementById(id);
   const store = createSessionStore(safeLocalStorage());
   let active = null;          // sesi yang sedang merekam (objek di memori)
@@ -184,10 +185,12 @@ export function createSessionPanel({ getFactor, onLog, onShow, onExportPng }) {
     save(active, t);
     const s = summarize(active);
     onLog('✓', 'info', `sesi ${active.name} selesai · ${STOP_TEXT[reason]} · ${s.samples} sampel`, t);
+    const stopped = active;
     active = null;
     renderForm();
     renderList();
     renderSummary(t);
+    onStop(stopped);
   }
 
   function start() {

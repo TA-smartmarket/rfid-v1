@@ -47,3 +47,34 @@
 .cal-mass { display: flex; flex-direction: column; gap: var(--space-2); flex: 1 1 9rem; min-width: 0; }
 .cal-mass .label { font-size: var(--text-2xs); color: var(--text-muted); }
 .cal-mass .input { width: 100%; }
+
+/* Chip LOG DISK (js/disk-log-ui.js) */
+.log-chip {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  padding: 0 var(--space-3); height: 20px; font-size: var(--text-2xs);
+  color: var(--text-muted); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-sm);
+  white-space: nowrap; cursor: default;
+}
+.log-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
+.log-chip[data-mode="on"] { color: var(--text-body); }
+.log-chip[data-mode="on"]::before { background: var(--status-ok); }
+.log-chip[data-mode="error"] { color: var(--status-danger); border-color: var(--status-danger); }
+.log-chip[data-mode="error"]::before { background: var(--status-danger); }
+
+/* Dialog Laporkan bug (js/disk-log-ui.js) */
+.bug-dialog {
+  width: min(480px, calc(100vw - 32px)); padding: var(--space-7);
+  color: var(--text-body); background: var(--bg-elevated);
+  border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-lg);
+}
+.bug-dialog::backdrop { background: var(--surface-overlay); }
+.bug-dialog .hint { margin: var(--space-3) 0 0; font-size: var(--text-xs); color: var(--text-muted); line-height: var(--lh-normal); }
+.bug-dialog code { color: var(--text-strong); }
+.bug-field { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-5); }
+.bug-field .label { font-size: var(--text-2xs); color: var(--text-muted); }
+.bug-field .input { width: 100%; }
+.bug-field textarea.input { height: auto; min-height: 56px; padding: var(--space-3) var(--space-4); resize: vertical; line-height: var(--lh-normal); }
+.bug-status { min-height: 1.2em; margin: var(--space-4) 0 0; font-size: var(--text-xs); color: var(--text-muted); }
+.bug-status[data-level="warn"] { color: var(--status-warn); }
+.bug-status[data-level="error"] { color: var(--status-danger); }
+.bug-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-5); }

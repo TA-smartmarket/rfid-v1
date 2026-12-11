@@ -165,6 +165,7 @@
           <div class="console-tools">
             <span id="eventCount">0 payload tercatat</span>
             <button class="link" id="btnExportCsv" type="button">Ekspor CSV</button>
+            <button class="link" id="btnBug" type="button">Laporkan bug</button>
           </div>
           <ol class="log" id="log" tabindex="0" aria-label="Log event, terbaru di atas"></ol>
         </div>
@@ -172,6 +173,7 @@
           <div class="console-tools">
             <label class="check"><input type="checkbox" id="consoleHideSensor" checked> sembunyikan [SENSOR]</label>
             <label class="check"><input type="checkbox" id="consoleHideTelemetry" checked> sembunyikan TELEMETRY</label>
+            <span class="log-chip" id="logChip" data-mode="off">LOG DISK · mati</span>
             <button class="link" id="consoleClear" type="button">Bersihkan</button>
           </div>
           <div class="console" id="console" role="log" tabindex="0" aria-label="Konsol serial: satu baris per kejadian, klik baris event untuk JSON mentah"></div>

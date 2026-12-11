@@ -10,3 +10,6 @@ web/node_modules
 CLAUDE.local.md
 CLAUDE.smart-market-konteks.*.md
 .claude/settings.local.json
+
+# Log uji dashboard (web/tools/serve.mjs): data lokal, tidak masuk repo.
+logs/

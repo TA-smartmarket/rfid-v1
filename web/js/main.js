@@ -8,6 +8,7 @@ import { colorForUid, radiusForWeight } from './layout.js';
 import { formatKg, formatSignedKg, formatAgo, formatRupiah, escapeHtml } from './format.js';
 import { Dashboard } from './ui.js';
 import { CalPanel } from './cal-panel.js';
+import { createDiskLog } from './disk-log-ui.js';
 import { createSensorPanel } from './monitor/sensor-panel.js';
 import { icon } from './monitor/icons.js';
 import { SerialSource, serialSupported } from './sources/serial.js';
@@ -68,7 +69,37 @@ const panel = createSensorPanel({
     const info = catalog.lookup(uid);
     return info.known ? info.name : uid;
   },
+  // Jurnal sesi ke logs/sesi/ lewat serve.mjs.
+  onSessionStop: (info) => diskLog.saveSession(info),
 });
+
+// ---------- Log disk dan laporan bug (logs/ lewat serve.mjs) ----------
+const diskLog = createDiskLog({
+  chip: $('logChip'),
+  notify: (level, message) => {
+    ui.toast({ level, message });
+    ui.log({ level, code: 'LOG', message });
+  },
+  getSource: () => source?.name ?? null,
+  lookupName: (uid) => catalog.lookup(uid).name,
+  getState: () => {
+    const t = store.active;
+    return {
+      url: location.href,
+      source: source?.name ?? null,
+      connection: connectedText,
+      sensor: { ...panel.state },
+      trolley: t ? {
+        deviceId: t.deviceId ?? null, itemCount: t.items.size, itemsWeightG: t.itemsWeightG,
+        items: [...t.items.values()].map((i) => ({ uid: i.uid, weightG: i.weightG })),
+        pending: t.pending ?? null,
+      } : null,
+      calWizard: calPanel.state,
+      settings: { avoidReset: settings.avoidReset, sound: settings.sound },
+    };
+  },
+});
+$('btnBug').addEventListener('click', () => diskLog.openBugDialog());
 setInterval(() => panel.tick(Date.now()), 500);
 
 // ---------- Bunyi ----------
@@ -131,7 +162,10 @@ function withProductName(note) {
 }
 
 function onData(text) {
-  for (const line of splitter.push(text)) handleLine(line);
+  for (const line of splitter.push(text)) {
+    diskLog.client.record('<', line);
+    handleLine(line);
+  }
 }
 
 function handleLine(line) {
@@ -373,12 +407,17 @@ function onStatus(state, detail) {
       : state === 'error' ? `${label} · error · ${detail}`
         : `offline${detail ? ` · ${detail}` : ''}`;
   if (state === 'connected') connectedText = text;
+  if (state === 'connected') diskLog.client.begin(source?.name, location.href);
+  else if (state === 'disconnected' || state === 'error') diskLog.client.end();
   ui.setConnection(state, text);
   const active = state === 'connected' || state === 'connecting';
   $('btnStop').classList.toggle('hidden', !active);
   $('demoTools').classList.toggle('hidden', !(active && source?.name === 'demo'));
   if (state === 'disconnected' || state === 'error') {
-    for (const l of splitter.flush()) handleLine(l);
+    for (const l of splitter.flush()) {
+      diskLog.client.record('<', l);
+      handleLine(l);
+    }
     if (state === 'disconnected' && source && source.name !== 'websocket') source = null;
   }
   ui.log({ level: state === 'error' ? 'error' : 'info', code: 'CONN', message: text });
@@ -475,6 +514,7 @@ async function sendCommand(cmd) {
     if (t?.items.size && !confirm(`Masih ada ${t.items.size} barang tercatat di troli. TARE hanya boleh saat platform kosong. Lanjutkan?`)) return;
   }
   ui.consoleLine(text, null, Date.now(), { echo: true });
+  diskLog.client.record('>', text);
   try {
     await source.send(text);
   } catch (err) {

@@ -15,6 +15,7 @@ import { icon } from './icons.js';
 import { ConsoleView } from '../console-view.js';
 import { formatConsoleLine } from '../console-format.js';
 import { CalPanel } from '../cal-panel.js';
+import { createDiskLog } from '../disk-log-ui.js';
 
 const MAX_LOG = 200;
 const MAX_CONSOLE = 400;
@@ -55,7 +56,27 @@ function logMarks(marks) {
 $('sessionPanel').hidden = false;
 $('layout').classList.remove('no-session');
 const font = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace';
-const panel = createSensorPanel({ onLog: logLine, font });
+const panel = createSensorPanel({
+  onLog: logLine, font,
+  onSessionStop: (info) => diskLog.saveSession(info),   // Jurnal sesi ke logs/sesi/ lewat serve.mjs.
+});
+
+// ---------- Log disk dan laporan bug (logs/ lewat serve.mjs) ----------
+const LOG_GLYPH = { info: ['·', 'info'], warn: ['!', 'warn'], error: ['!', 'danger'] };
+const diskLog = createDiskLog({
+  chip: $('logChip'),
+  notify: (level, message) => logLine(...(LOG_GLYPH[level] ?? LOG_GLYPH.info), message),
+  getSource: () => source?.name ?? null,
+  lookupName: () => '',   // monitor.html tidak memuat katalog produk.
+  getState: () => ({
+    url: location.href,
+    source: source?.name ?? null,
+    connection: $('connText').textContent,
+    sensor: { ...panel.state },
+    calWizard: calPanel.state,
+  }),
+});
+$('btnBug').addEventListener('click', () => diskLog.openBugDialog());
 
 // ---------- Konsol ----------
 // Satu baris per kejadian (console-format.js); klik baris event membuka JSON mentah.
@@ -96,7 +117,10 @@ function handleLine(line) {
 }
 
 function onData(text) {
-  for (const line of splitter.push(text)) handleLine(line);
+  for (const line of splitter.push(text)) {
+    diskLog.client.record('<', line);
+    handleLine(line);
+  }
   render();
 }
 
@@ -157,8 +181,13 @@ function onStatus(status, detail) {
   const active = status === 'connected' || status === 'connecting';
   $('btnStop').hidden = !active;
   $('demoBar').hidden = !(active && source?.name === 'demo');
+  if (status === 'connected') diskLog.client.begin(source?.name, location.href);
+  else if (status === 'disconnected' || status === 'error') diskLog.client.end();
   if (status === 'disconnected' || status === 'error') {
-    for (const l of splitter.flush()) handleLine(l);
+    for (const l of splitter.flush()) {
+      diskLog.client.record('<', l);
+      handleLine(l);
+    }
     if (status === 'disconnected' && source && source.name !== 'websocket') source = null;
   }
   render();
@@ -260,6 +289,7 @@ async function sendCommand(raw) {
   if (['T', 'TARE', 'RX T', 'RX TARE'].includes(text) && w !== null && Math.abs(w) >= CHANGE_THRESHOLD_G
     && !confirm(`Berat terbaca ${w.toFixed(1)} g. TARE hanya boleh saat platform kosong. Lanjutkan?`)) return;
   consoleView.add(formatConsoleLine(text, null, Date.now(), { echo: true }));
+  diskLog.client.record('>', text);
   try {
     await source.send(text);
   } catch (err) {
