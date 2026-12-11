@@ -2,11 +2,12 @@
 
 import { formatKg, formatSignedKg, formatRupiah, formatClock, escapeHtml } from './format.js';
 import { icon } from './monitor/icons.js';
+import { ConsoleView } from './console-view.js';
+import { formatConsoleLine } from './console-format.js';
 
 const $ = (id) => document.getElementById(id);
 const ICON = { success: '✓', warn: '!', error: '✕', info: '·' };
 const MAX_LOG = 300;
-const MAX_CONSOLE = 800;
 
 export class Dashboard {
   constructor() {
@@ -23,8 +24,7 @@ export class Dashboard {
     this.chipsSignature = '';
     this.unreadAlerts = 0;
     this.logVisible = true;
-    this.consoleFilter = { hideSensor: true, hideJson: false };
-    this.consoleLines = [];
+    this.consoleView = new ConsoleView(this.el.console);
   }
 
   setConnection(state, text) {
@@ -163,40 +163,22 @@ export class Dashboard {
     }, note.level === 'error' ? 6000 : 3500);
   }
 
-  // ---- Konsol serial mentah ----
-  consoleLine(text, kind) {
-    this.consoleLines.push({ text, kind });
-    if (this.consoleLines.length > MAX_CONSOLE) this.consoleLines.splice(0, this.consoleLines.length - MAX_CONSOLE);
-    if (this.isConsoleHidden(kind)) return;
-    const c = this.el.console;
-    const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 20;
-    c.append(this.consoleSpan(text, kind));
-    while (c.childNodes.length > MAX_CONSOLE) c.firstChild.remove();
-    if (atBottom) c.scrollTop = c.scrollHeight;
+  // ---- Konsol ringkas: satu baris per kejadian (console-format.js) ----
+  // parsed: hasil parseLine(); echo: perintah yang dikirim dari web.
+  consoleLine(text, parsed, atMs, { echo = false } = {}) {
+    this.consoleView.add(formatConsoleLine(text, parsed, atMs, { echo }));
   }
 
-  isConsoleHidden(kind) {
-    return (kind === 'sensor' && this.consoleFilter.hideSensor) ||
-      (kind === 'payload' && this.consoleFilter.hideJson);
-  }
-
-  consoleSpan(text, kind) {
-    const span = document.createElement('span');
-    span.className = { payload: 'json', sensor: 'muted', tx: 'tx', boot: 'sys', invalid: 'sys' }[kind] ?? '';
-    span.textContent = `${text}\n`;
-    return span;
+  setConsoleFilter(name, hide) {
+    this.consoleView.setFilter(name, hide);
   }
 
   rebuildConsole() {
-    const c = this.el.console;
-    c.textContent = '';
-    for (const l of this.consoleLines) if (!this.isConsoleHidden(l.kind)) c.append(this.consoleSpan(l.text, l.kind));
-    c.scrollTop = c.scrollHeight;
+    this.consoleView.rebuild();
   }
 
   clearConsole() {
-    this.consoleLines = [];
-    this.el.console.textContent = '';
+    this.consoleView.clear();
   }
 
   // ---- Katalog ----

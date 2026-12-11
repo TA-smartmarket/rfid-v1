@@ -6,6 +6,7 @@ export const KNOWN_EVENTS = new Set([
   'ITEM_ADDED', 'ITEM_REMOVED', 'WEIGHT_CHANGED_UNPAIRED', 'TAG_TIMEOUT',
   'HX711_TIMEOUT', 'HX711_SATURATION',
   'TELEMETRY', 'STATUS', 'PONG', 'TARE_OK', 'CALIBRATION_OK',
+  'CAL_STARTED', 'CAL_ZERO_OK', 'CAL_LOAD_OK', 'CAL_ABORTED',
 ]);
 
 const MAX_LINE = 2048;  // Baris lebih panjang dianggap sampah (mis. baud salah).

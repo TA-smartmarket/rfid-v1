@@ -258,6 +258,8 @@ body {
 .cmd .prompt { color: var(--text-muted); }
 .cmd .input { flex: 1; min-width: 0; }
 .quick { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4) var(--space-6) var(--space-5); }
+.console .cal-panel { margin: 0 var(--space-6) var(--space-5); }
+.console-filters { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
 
 /* ---------- Sesi uji ---------- */
 .session-form { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-6); }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LineSplitter, parseLine, parseSensorLine, validatePayload,
-  detectUptimeRollback, parseCalibrationFactor,
+  detectUptimeRollback, parseCalibrationFactor, KNOWN_EVENTS,
 } from '../js/protocol.js';
 
 // Format persis seperti sendToServerPlaceholder() di src/main.cpp.
@@ -104,4 +104,12 @@ test('parseCalibrationFactor: baris lain menghasilkan null', () => {
   assert.equal(parseCalibrationFactor('*** [TARE OK] Offset=227589 counts. Tunggu pembacaan stabil lagi. ***'), null);
   assert.equal(parseCalibrationFactor('*** [CAL OK] Faktor=nan counts/g; tersimpan=ya ***'), null);
   assert.equal(parseCalibrationFactor(''), null);
+});
+
+test('KNOWN_EVENTS memuat event wizard kalibrasi; payload wizard sah', () => {
+  for (const e of ['CAL_STARTED', 'CAL_ZERO_OK', 'CAL_LOAD_OK', 'CAL_ABORTED', 'CALIBRATION_OK']) {
+    assert.ok(KNOWN_EVENTS.has(e), e);
+    const line = JSON.stringify({ ...JSON.parse(ADDED), event: e, uid: null, weight_g: null, delta_g: null });
+    assert.equal(parseLine(line).kind, 'payload', e);
+  }
 });

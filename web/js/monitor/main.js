@@ -12,6 +12,9 @@ import { WebSocketSource } from '../sources/websocket.js';
 import { describeMark, chipStates, formatSignedG } from './status-view.js';
 import { createSensorPanel } from './sensor-panel.js';
 import { icon } from './icons.js';
+import { ConsoleView } from '../console-view.js';
+import { formatConsoleLine } from '../console-format.js';
+import { CalPanel } from '../cal-panel.js';
 
 const MAX_LOG = 200;
 const MAX_CONSOLE = 400;
@@ -55,23 +58,13 @@ const font = getComputedStyle(document.documentElement).getPropertyValue('--font
 const panel = createSensorPanel({ onLog: logLine, font });
 
 // ---------- Konsol ----------
-const consoleLines = [];
-let consoleDirty = false;
-function consoleLine(text, kind) {
-  consoleLines.push({ text, kind });
-  if (consoleLines.length > MAX_CONSOLE) consoleLines.splice(0, consoleLines.length - MAX_CONSOLE);
-  consoleDirty = true;
-}
-function renderConsole() {
-  if (!consoleDirty) return;
-  consoleDirty = false;
-  const out = $('consoleOut');
-  const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 24;
-  const hideSensor = $('hideSensor').checked;
-  out.textContent = consoleLines.filter((l) => !(hideSensor && l.kind === 'sensor')).map((l) => l.text).join('\n');
-  if (atBottom) out.scrollTop = out.scrollHeight;
-}
-$('hideSensor').addEventListener('change', () => { consoleDirty = true; renderConsole(); });
+// Satu baris per kejadian (console-format.js); klik baris event membuka JSON mentah.
+const consoleView = new ConsoleView($('consoleOut'), { max: MAX_CONSOLE });
+consoleView.filter.sensor = $('hideSensor').checked;
+consoleView.filter.telemetry = $('hideTelemetry').checked;
+$('hideSensor').addEventListener('change', (e) => consoleView.setFilter('sensor', e.target.checked));
+$('hideTelemetry').addEventListener('change', (e) => consoleView.setFilter('telemetry', e.target.checked));
+const calPanel = new CalPanel($('calPanel'), { send: (cmd) => sendCommand(cmd) });
 
 // ---------- Baris dari sumber ----------
 function handleLine(line) {
@@ -92,11 +85,12 @@ function handleLine(line) {
   const parsed = parseLine(line);
   if (parsed.kind === 'empty') return;
   const marks = panel.line(parsed, now);
+  calPanel.line(parsed, now);
   if (replaying) {
     replayLines += 1;
     return;
   }
-  consoleLine(line, parsed.kind);
+  consoleView.add(formatConsoleLine(line, parsed, now));
   logMarks(marks);
   if (parsed.kind === 'invalid') logLine('!', 'warn', `baris JSON diabaikan · ${parsed.error}`, now);
 }
@@ -144,7 +138,6 @@ function render() {
     pending.textContent = 'scan menunggu perubahan berat';
   }
   pending.hidden = !s.pending && !s.scanPending;
-  renderConsole();
   panel.tick(now);
 }
 setInterval(render, 500);
@@ -264,10 +257,9 @@ async function sendCommand(raw) {
     return;
   }
   const w = panel.state.weightG;
-  if ((text === 'TARE' || text === 'RX TARE') && w !== null && Math.abs(w) >= CHANGE_THRESHOLD_G
+  if (['T', 'TARE', 'RX T', 'RX TARE'].includes(text) && w !== null && Math.abs(w) >= CHANGE_THRESHOLD_G
     && !confirm(`Berat terbaca ${w.toFixed(1)} g. TARE hanya boleh saat platform kosong. Lanjutkan?`)) return;
-  consoleLine(`> ${text}`, 'tx');
-  renderConsole();
+  consoleView.add(formatConsoleLine(text, null, Date.now(), { echo: true }));
   try {
     await source.send(text);
   } catch (err) {

@@ -219,7 +219,7 @@ select.input.sm { width: auto; max-width: 180px; }
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
 }
-.pending-tag b { font-weight: var(--fw-medium); font-size: var(--text-2xs); letter-spacing: var(--tracking-wider); text-transform: uppercase; color: var(--status-info); }
+.pending-tag b { font-weight: var(--fw-medium); font-size: var(--text-2xs); letter-spacing: var(--tracking-wider); color: var(--status-info); }
 .pending-tag .count { font-family: var(--font-display); font-weight: var(--fw-bold); font-size: var(--text-lg); color: var(--text-strong); font-variant-numeric: tabular-nums; }
 
 .stage-empty {
@@ -434,10 +434,6 @@ select.input.sm { width: auto; max-width: 180px; }
   border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-md);
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.console .tx { color: var(--text-strong); }
-.console .json { color: var(--text-body); }
-.console .sys { color: var(--status-warn); }
-.console .muted { color: var(--text-faint); }
 .cmd { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-4); }
 .cmd .prompt { color: var(--text-muted); }
 .cmd .input { flex: 1; min-width: 0; }

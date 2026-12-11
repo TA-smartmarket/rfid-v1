@@ -14,6 +14,13 @@ const RAW_EMPTY = 227589;
 const AUTO_ZERO_BAND_G = 10;
 const DRIFT_TRACK_G_PER_S = 1;
 const DRIFT_TRACK_MAX_DT_MS = 100;
+// Wizard kalibrasi C, meniru serviceCalWizard() firmware.
+const CAL_STEP_TIMEOUT_MS = 60000;
+const CAL_LOAD_MIN_COUNTS = 25000;
+const CAL_MIN_MASS_G = 10;
+const CAL_WINDOW_MS = 1000;       // Jendela 10 sampel terisi ulang setelah beban berubah.
+const CAL_HOLD_MS = 700;          // STABLE_HOLD_MS.
+const DEMO_REFERENCE_G = 500;     // Beban acuan simulasi saat wizard langkah 2.
 
 const f1 = (v) => v.toFixed(1);
 
@@ -47,6 +54,9 @@ export class DemoFirmware {
     this.zeroG = 0;                 // Koreksi auto-zero sejak TARE terakhir.
     this.lastAdvanceMs = startMs;
     this.lastDtMs = 0;
+    this.cal = null;                // Wizard kalibrasi: { step, at, ... } atau null.
+    this.referenceG = 0;            // Beban acuan wizard di platform.
+    this.calLoadOnPlatform = false; // Seperti firmware: angkat beban acuan tanpa alarm.
     this.boot();
   }
 
@@ -141,6 +151,7 @@ export class DemoFirmware {
 
   // Scan lalu letakkan barang. Mengembalikan UID.
   scenarioAdd(product = this.pickProduct()) {
+    if (this.cal) return this.placeReference();
     const grams = product.weight_g * (0.97 + this.rng() * 0.06);
     if (this.scan(product.uid)) {
       this.later(1200, () => {
@@ -152,6 +163,7 @@ export class DemoFirmware {
   }
 
   scenarioRemove(uid = [...this.cart.keys()][Math.floor(this.rng() * this.cart.size)]) {
+    if (this.referenceG > 0) return this.liftReference();
     if (!uid || !this.cart.has(uid)) return null;
     if (this.scan(uid)) {
       this.later(1200, () => {
@@ -192,13 +204,14 @@ export class DemoFirmware {
     this.tared = false;
     this.pending = null;
     this.baselineG = null;
+    this.cal = null;
     this.boot();
   }
 
-  // ---- Perintah serial, meniru handleCommand() ----
+  // ---- Perintah serial, meniru serviceSerial() dan handleCommand() ----
 
   command(rawText) {
-    const text = rawText.trim();
+    const text = rawText.trim().toUpperCase();   // Huruf kecil diterima: t = T.
     if (!text) return;
     if (text.startsWith('RX ')) {
       const cmd = text.slice(3).trim();
@@ -210,41 +223,178 @@ export class DemoFirmware {
   }
 
   handle(cmd, fromServer) {
-    if (cmd === 'STATUS' || cmd === 'GET_STATUS') {
+    const isTare = cmd === 'T' || cmd === 'TARE';
+    const isWizard = cmd === 'C';
+    const isOldCal = cmd.startsWith('CAL ');
+    if (cmd === 'S' || cmd === 'STATUS' || cmd === 'GET_STATUS') {
       this.payload('STATUS');
     } else if (cmd === 'PING') {
       this.payload('PONG');
-    } else if (cmd === 'HELP' && !fromServer) {
-      this.line('HELP | STATUS | TARE | CAL <berat_gram>');
-      this.line('RX PING | RX GET_STATUS | RX TARE');
-      this.line('[DEMO] Tambahan simulator: DEMO_REBOOT');
-    } else if (cmd === 'TARE') {
-      if (this.pending || this.now - this.lastChangeMs < STABLE_AFTER_MS) {
-        this.line('\n*** [TARE DITOLAK] Tunggu sampel penuh, berat diam, dan scan selesai. ***');
-        return;
-      }
-      this.tareG = this.loadG + this.driftG;
-      this.zeroG = 0;
-      this.tared = true;
-      this.baselineG = null;
-      this.lastChangeMs = this.now;
-      this.line(`\n*** [TARE OK] Offset=${this.rawCounts} counts. Tunggu pembacaan stabil lagi. ***`);
-      this.payload('TARE_OK');
-    } else if (cmd.startsWith('CAL ') && !fromServer) {
-      const g = Number(cmd.slice(4));
-      if (!Number.isFinite(g) || g <= 0 || !this.tared || this.pending) {
-        this.line('\n*** [CAL DITOLAK] TARE saat kosong, taruh beban diketahui, tunggu diam, lalu ketik contoh: CAL 174 ***');
-        return;
-      }
-      this.calibrated = true;
-      this.lastChangeMs = this.now;
-      this.line(`\n*** [CAL OK] Faktor=${FACTOR.toFixed(6)} counts/g; tersimpan=ya ***`);
-      this.payload('CALIBRATION_OK');
+    } else if ((cmd === 'H' || cmd === 'HELP') && !fromServer) {
+      this.line('Perintah (huruf besar/kecil sama): H bantuan | S status | T tare | C kalibrasi | X batal | R cek RFID');
+      this.line('Alias: HELP, STATUS, TARE, RFID; CAL <gram> = kalibrasi cara lama (T dulu saat kosong).');
+      this.line('RX simulasi ESP utama: RX PING | RX S | RX T');
+      this.line('Kalibrasi C: kosongkan platform, tunggu tik; taruh beban acuan, tunggu 2 tik; ketik massanya dalam gram.');
+      this.line('[DEMO] Tambahan simulator: DEMO_REBOOT. Tombol tambah barang saat langkah 2 = beban acuan 500 g.');
+    } else if ((cmd === 'R' || cmd === 'RFID') && !fromServer) {
+      this.line('[RFID] Chip klon RC522 (VersionReg=0xB2); tes tulis-baca SPI OK; antena ON; gain 33 dB.');
+    } else if (cmd === 'X' && !fromServer) {
+      if (this.cal) this.abortCal('dibatalkan dengan X', true);
+      else this.line('[CAL] Tidak ada wizard kalibrasi yang berjalan.');
     } else if (cmd === 'DEMO_REBOOT' && !fromServer) {
       this.reboot();
+    } else if (this.cal && (isTare || isWizard || (isOldCal && !fromServer))) {
+      this.line('[CAL] Wizard berjalan; ketik massa pada langkah 3 atau X untuk batal.');
+    } else if (isTare) {
+      this.tare();
+    } else if (isWizard && !fromServer) {
+      this.startCal();
+    } else if (isOldCal && !fromServer) {
+      this.calibrateKnownMass(cmd.slice(4));
+    } else if (this.cal && !fromServer && this.cal.step === 3) {
+      this.calMass(cmd);
+    } else if (this.cal && !fromServer && Number.isFinite(Number(cmd))) {
+      this.line('[CAL] Massa baru diminta pada langkah 3; tunggu tik dan 2 tik dulu.');
     } else {
-      this.line('[CMD] Perintah tidak dikenal. Ketik HELP.');
+      this.line('[CMD] Perintah tidak dikenal. Ketik H.');
     }
+  }
+
+  tare() {
+    if (this.pending || this.now - this.lastChangeMs < STABLE_AFTER_MS) {
+      this.line('\n*** [TARE DITOLAK] Tunggu sampel penuh, berat diam, dan scan selesai. ***');
+      return;
+    }
+    this.tareG = this.loadG + this.driftG;
+    this.zeroG = 0;
+    this.tared = true;
+    this.calLoadOnPlatform = false;
+    this.baselineG = null;
+    this.lastChangeMs = this.now;
+    this.line(`\n*** [TARE OK] Offset=${this.rawCounts} counts. Tunggu pembacaan stabil lagi. ***`);
+    this.payload('TARE_OK');
+  }
+
+  // Kalibrasi cara lama: CAL <gram> setelah TARE.
+  calibrateKnownMass(text) {
+    const g = text.trim() === '' ? NaN : Number(text);
+    if (!Number.isFinite(g) || g <= 0 || !this.tared || this.pending) {
+      this.line('\n*** [CAL DITOLAK] Ketik C untuk kalibrasi terpandu, atau T saat platform kosong, ' +
+        'taruh beban, tunggu diam, lalu CAL <gram>. ***');
+      return;
+    }
+    this.finishCalibration(FACTOR);
+  }
+
+  finishCalibration(factor) {
+    this.calibrated = true;
+    this.calLoadOnPlatform = true;
+    this.baselineG = null;
+    this.lastChangeMs = this.now;
+    this.line(`\n*** [CAL OK] Faktor=${factor.toFixed(6)} counts/g; tersimpan=ya ***`);
+    this.payload('CALIBRATION_OK');
+  }
+
+  // ---- Wizard kalibrasi C (spec 2026-12-11) ----
+
+  startCal() {
+    if (this.pending) {
+      this.line('\n*** [CAL DITOLAK] Tunggu sampel penuh, HX711 terbaca, dan scan selesai. ***');
+      return false;
+    }
+    this.cal = {
+      step: 1, at: this.now, zeroRaw: 0, zeroG: 0, loadRaw: 0,
+      saved: { tared: this.tared, tareG: this.tareG, zeroG: this.zeroG },
+    };
+    this.tared = false;
+    this.calLoadOnPlatform = false;
+    this.baselineG = null;
+    this.line('\n*** [CAL] Langkah 1/3: kosongkan platform, lepas tangan, tunggu diam. X = batal. ***');
+    this.payload('CAL_STARTED');
+    return true;
+  }
+
+  // Kondisi terpenuhi sejak jendela terisi ulang (atau sejak langkah dimulai) selama 700 ms.
+  calHeld() {
+    return this.now - Math.max(this.cal.at, this.lastChangeMs + CAL_WINDOW_MS) >= CAL_HOLD_MS;
+  }
+
+  serviceCal() {
+    const c = this.cal;
+    if (!c) return;
+    if (this.now - c.at >= CAL_STEP_TIMEOUT_MS) {
+      this.abortCal('tidak ada kemajuan selama 60 detik', true);
+      return;
+    }
+    if (c.step === 1 && this.calHeld()) {
+      c.zeroRaw = this.rawCounts;
+      c.zeroG = this.loadG + this.driftG;
+      c.step = 2;
+      c.at = this.now;
+      this.line(`\n*** [CAL] Langkah 2/3: nol=${c.zeroRaw} counts. Taruh beban acuan, lepas tangan, tunggu diam. ***`);
+      this.payload('CAL_ZERO_OK');
+    } else if (c.step === 2 && Math.abs(this.rawCounts - c.zeroRaw) >= CAL_LOAD_MIN_COUNTS && this.calHeld()) {
+      c.loadRaw = this.rawCounts;
+      c.step = 3;
+      c.at = this.now;
+      this.line(`\n*** [CAL] Langkah 3/3: beban=${c.loadRaw} counts. Ketik massa beban acuan dalam gram, contoh: 500 ***`);
+      this.payload('CAL_LOAD_OK');
+    }
+  }
+
+  calMass(text) {
+    const g = Number(text);
+    if (!Number.isFinite(g) || g < CAL_MIN_MASS_G) {
+      this.line(`\n*** [CAL] Massa tidak valid: ${text}. Ketik massa beban acuan dalam gram ` +
+        `(minimal ${CAL_MIN_MASS_G} g), contoh: 500 ***`);
+      return;
+    }
+    const c = this.cal;
+    this.cal = null;
+    this.tareG = c.zeroG;           // Nol dari langkah 1: tidak perlu TARE ulang.
+    this.zeroG = 0;
+    this.tared = true;
+    this.finishCalibration((c.loadRaw - c.zeroRaw) / g);
+    this.liftReferenceLater();
+  }
+
+  abortCal(reason, restore) {
+    const c = this.cal;
+    if (!c) return;
+    this.cal = null;
+    if (restore) {
+      this.tared = c.saved.tared;
+      this.tareG = c.saved.tareG;
+      this.zeroG = c.saved.zeroG;
+      this.calLoadOnPlatform = true;
+    }
+    this.baselineG = null;
+    this.lastChangeMs = this.now;
+    this.line(`\n*** [CAL] Dibatalkan: ${reason}. Faktor lama tetap dipakai. ***`);
+    this.payload('CAL_ABORTED');
+    this.liftReferenceLater();
+  }
+
+  // Tombol demo "tambah barang" saat langkah 2: letakkan beban acuan 500 g.
+  placeReference() {
+    if (!this.cal || this.cal.step !== 2 || this.referenceG > 0) return null;
+    this.referenceG = DEMO_REFERENCE_G;
+    this.changeLoad(this.referenceG);
+    this.line(`[DEMO] Beban acuan ${DEMO_REFERENCE_G} g diletakkan.`);
+    return 'REFERENCE';
+  }
+
+  liftReference() {
+    if (this.referenceG <= 0) return null;
+    this.changeLoad(-this.referenceG);
+    this.line(`[DEMO] Beban acuan ${this.referenceG} g diangkat.`);
+    this.referenceG = 0;
+    return 'REFERENCE';
+  }
+
+  // Seperti pengguna sungguhan: beban acuan diangkat beberapa detik setelah wizard selesai.
+  liftReferenceLater() {
+    if (this.referenceG > 0) this.later(3000, () => this.liftReference());
   }
 
   // ---- Loop utama, dipanggil berkala dengan waktu sekarang (ms) ----
@@ -260,9 +410,10 @@ export class DemoFirmware {
     this.queue = this.queue.filter((q) => q.at > now);
     for (const q of due) q.run();
 
+    this.serviceCal();
     this.serviceEvents();
 
-    if (this.auto && now >= this.nextActionMs && !this.pending && this.queue.length === 0) {
+    if (this.auto && now >= this.nextActionMs && !this.pending && !this.cal && this.queue.length === 0) {
       this.autoStep();
       this.nextActionMs = now + 4500 + this.rng() * 3500;
     }
@@ -293,6 +444,11 @@ export class DemoFirmware {
     if (this.baselineG === null) {
       this.baselineG = w;
       this.line('[SISTEM] Berat acuan siap. Scan satu tag, lalu ubah beban.');
+      return;
+    }
+    if (this.calLoadOnPlatform && !this.pending) {
+      this.baselineG = w;
+      if (Math.abs(w) < THRESHOLD_G) this.calLoadOnPlatform = false;
       return;
     }
     const reference = this.pending ? this.pending.referenceG : this.baselineG;

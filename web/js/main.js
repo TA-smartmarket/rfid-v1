@@ -7,6 +7,7 @@ import { Catalog, parseCatalog, normalizeUid } from './catalog.js';
 import { colorForUid, radiusForWeight } from './layout.js';
 import { formatKg, formatSignedKg, formatAgo, formatRupiah, escapeHtml } from './format.js';
 import { Dashboard } from './ui.js';
+import { CalPanel } from './cal-panel.js';
 import { createSensorPanel } from './monitor/sensor-panel.js';
 import { icon } from './monitor/icons.js';
 import { SerialSource, serialSupported } from './sources/serial.js';
@@ -40,6 +41,7 @@ const storage = {
 
 const $ = (id) => document.getElementById(id);
 const ui = new Dashboard();
+const calPanel = new CalPanel($('calPanel'), { send: (cmd) => sendCommand(cmd) });
 const splitter = new LineSplitter();
 let store = TrolleyStore.fromJSON(storage.get(KEY.cart, null));
 let catalog = new Catalog(new Map(), parseCatalog(storage.get(KEY.catalog, {})));
@@ -166,8 +168,8 @@ function handleLine(line) {
   if (r.kind === 'empty') return;
   // Event barang sudah dicatat keranjang di bawah, jadi penanda dari panel tidak di-log lagi.
   panel.line(r, now);
-  const consoleKind = r.kind === 'log' && line.startsWith('[TX-SIMULASI]') ? 'tx' : r.kind;
-  ui.consoleLine(line, consoleKind);
+  ui.consoleLine(line, r, now);
+  calPanel.line(r, now);
 
   if (r.kind === 'payload') {
     const p = r.payload;
@@ -468,11 +470,11 @@ async function sendCommand(cmd) {
     ui.toast({ level: 'warn', message: 'Belum terhubung ke ESP32.' });
     return;
   }
-  if (text === 'TARE' || text === 'RX TARE') {
+  if (['T', 'TARE', 'RX T', 'RX TARE'].includes(text)) {
     const t = store.active;
     if (t?.items.size && !confirm(`Masih ada ${t.items.size} barang tercatat di troli. TARE hanya boleh saat platform kosong. Lanjutkan?`)) return;
   }
-  ui.consoleLine(`> ${text}`, 'tx');
+  ui.consoleLine(text, null, Date.now(), { echo: true });
   try {
     await source.send(text);
   } catch (err) {
@@ -487,14 +489,8 @@ $('cmdForm').addEventListener('submit', (e) => {
 for (const b of document.querySelectorAll('[data-cmd]')) b.addEventListener('click', () => sendCommand(b.dataset.cmd));
 
 // ---------- Konsol ----------
-$('consoleHideSensor').addEventListener('change', (e) => {
-  ui.consoleFilter.hideSensor = e.target.checked;
-  ui.rebuildConsole();
-});
-$('consoleHideJson').addEventListener('change', (e) => {
-  ui.consoleFilter.hideJson = e.target.checked;
-  ui.rebuildConsole();
-});
+$('consoleHideSensor').addEventListener('change', (e) => ui.setConsoleFilter('sensor', e.target.checked));
+$('consoleHideTelemetry').addEventListener('change', (e) => ui.setConsoleFilter('telemetry', e.target.checked));
 $('consoleClear').addEventListener('click', () => ui.clearConsole());
 
 // ---------- Tab (pola ARIA tabs dengan panah) ----------

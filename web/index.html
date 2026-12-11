@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="vendor/monolith/effects.css">
   <link rel="stylesheet" href="vendor/monolith/base.css">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/console.css">
   <script type="importmap">
     {
       "imports": {
@@ -170,25 +171,26 @@
         <div class="tab-panel" id="panelConsole" role="tabpanel" aria-labelledby="tabConsole" hidden>
           <div class="console-tools">
             <label class="check"><input type="checkbox" id="consoleHideSensor" checked> sembunyikan [SENSOR]</label>
-            <label class="check"><input type="checkbox" id="consoleHideJson"> sembunyikan json</label>
+            <label class="check"><input type="checkbox" id="consoleHideTelemetry" checked> sembunyikan TELEMETRY</label>
             <button class="link" id="consoleClear" type="button">Bersihkan</button>
           </div>
-          <pre class="console" id="console" tabindex="0" aria-label="Keluaran serial mentah"></pre>
+          <div class="console" id="console" role="log" tabindex="0" aria-label="Konsol serial: satu baris per kejadian, klik baris event untuk JSON mentah"></div>
           <form class="cmd" id="cmdForm" autocomplete="off">
             <span class="prompt" aria-hidden="true">$</span>
-            <input class="input" id="cmdInput" list="cmdList" placeholder="TARE · STATUS · CAL 174" aria-label="Perintah ke ESP32" spellcheck="false">
+            <input class="input" id="cmdInput" list="cmdList" placeholder="T · S · C · X · H" aria-label="Perintah ke ESP32" spellcheck="false">
             <datalist id="cmdList">
-              <option value="TARE"><option value="STATUS"><option value="HELP"><option value="CAL 174">
-              <option value="RX PING"><option value="RX GET_STATUS"><option value="RX TARE">
+              <option value="T"><option value="S"><option value="C"><option value="X"><option value="H"><option value="R">
+              <option value="RX PING"><option value="RX S"><option value="RX T">
             </datalist>
             <button class="btn" type="submit">Kirim</button>
           </form>
           <div class="quick">
-            <button class="btn sm" data-cmd="TARE" type="button">Tare</button>
-            <button class="btn sm" data-cmd="STATUS" type="button">Status</button>
-            <button class="btn sm" data-cmd="RX PING" type="button">Ping</button>
-            <button class="btn sm" data-cmd="HELP" type="button">Help</button>
+            <button class="btn sm" data-cmd="T" type="button" title="TARE: platform harus kosong">T · Tare</button>
+            <button class="btn sm" data-cmd="S" type="button">S · Status</button>
+            <button class="btn sm" data-cmd="C" type="button" title="Wizard kalibrasi: kosong, beban acuan, massa">C · Kalibrasi</button>
+            <button class="btn sm" data-cmd="H" type="button">H · Help</button>
           </div>
+          <div id="calPanel"></div>
         </div>
         <div class="tab-panel session-tab" id="panelSession" role="tabpanel" aria-labelledby="tabSession" hidden>
           <div class="ses-head">

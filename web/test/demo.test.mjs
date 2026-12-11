@@ -27,12 +27,16 @@ function pipeline({ seed = 1, auto = true } = {}) {
   const events = {};
   const invalid = [];
   const notes = [];
+  const order = [];   // Urutan event payload.
+  const lines = [];
   const fw = new DemoFirmware({
     products, rng: mulberry32(seed), auto, startMs: 0,
     emit: (text) => {
       for (const line of splitter.push(text)) {
+        lines.push(line);
         const r = parseLine(line);
         kinds[r.kind] = (kinds[r.kind] ?? 0) + 1;
+        if (r.kind === 'payload') order.push(r.payload.event);
         if (r.kind === 'invalid') invalid.push(r);
         if (r.kind === 'payload') {
           events[r.payload.event] = (events[r.payload.event] ?? 0) + 1;
@@ -48,7 +52,7 @@ function pipeline({ seed = 1, auto = true } = {}) {
   const run = (untilMs) => {
     for (let t = fw.now + 100; t <= untilMs; t += 100) fw.advance(t);
   };
-  return { fw, store, kinds, events, invalid, notes, run };
+  return { fw, store, kinds, events, invalid, notes, order, lines, run };
 }
 
 for (const seed of [1, 2, 3, 42]) {
@@ -85,6 +89,89 @@ test('demo: perintah TARE, PING, STATUS, CAL, dan RX', () => {
   assert.equal(p.events.STATUS, 1);
   assert.equal(p.events.TARE_OK, 1);
   assert.equal(p.events.CALIBRATION_OK, 1);
+});
+
+test('demo: inisial, huruf kecil, dan alias seperti firmware', () => {
+  const p = pipeline({ auto: false });
+  p.run(3000);
+  p.fw.command('s');
+  p.fw.command('rx s');
+  p.fw.command('Rx Ping');
+  p.fw.command('t');
+  p.run(5000);
+  p.fw.command('rx t');
+  p.fw.command('h');
+  p.fw.command('207');
+  p.fw.command('x');
+  assert.equal(p.events.STATUS, 2);
+  assert.equal(p.events.PONG, 1);
+  assert.equal(p.events.TARE_OK, 2);
+  assert.ok(p.lines.some((l) => l.includes('H bantuan')));
+  assert.ok(p.lines.some((l) => l.includes('Perintah tidak dikenal')));
+  assert.ok(p.lines.some((l) => l.includes('Tidak ada wizard')));
+  assert.ok(!p.lines.some((l) => l.includes('CAL 174')));
+});
+
+const CAL_ORDER = ['CAL_STARTED', 'CAL_ZERO_OK', 'CAL_LOAD_OK', 'CALIBRATION_OK'];
+const wizardEvents = (p) => p.order.filter((e) => e.startsWith('CAL') || e === 'TARE_OK');
+
+test('demo: wizard C sampai CALIBRATION_OK, urutan event sama dengan firmware', () => {
+  const p = pipeline({ auto: false });
+  p.run(3000);
+  p.fw.command('c');
+  assert.equal(p.fw.cal.step, 1);
+  p.run(5000);
+  assert.equal(p.fw.cal.step, 2);
+  p.fw.scenarioAdd();                 // Langkah 2: beban acuan 500 g.
+  p.run(8000);
+  assert.equal(p.fw.cal.step, 3);
+  p.fw.command('abc');                // Massa tidak valid: tetap di langkah 3.
+  p.fw.command('5');
+  assert.equal(p.fw.cal.step, 3);
+  p.fw.command('500');
+  assert.equal(p.fw.cal, null);
+  assert.deepEqual(wizardEvents(p), CAL_ORDER);
+  const factor = Number(/Faktor=(-?[\d.]+)/.exec(p.lines.findLast((l) => l.includes('[CAL OK]')))[1]);
+  assert.ok(Math.abs(factor - -483.69) < 0.01, `faktor ${factor}`);
+  p.run(15000);                       // Beban acuan diangkat otomatis.
+  assert.equal(p.fw.referenceG, 0);
+  assert.equal(p.events.WEIGHT_CHANGED_UNPAIRED, undefined);
+  assert.ok(p.fw.stable && Math.abs(p.fw.cleanWeightG) < 1);
+  assert.deepEqual(p.invalid, []);
+});
+
+test('demo: wizard batal dengan X, perintah ditolak, dan timeout 60 detik', () => {
+  const p = pipeline({ auto: false });
+  p.run(3000);
+  p.fw.command('C');
+  p.fw.command('t');
+  p.fw.command('rx t');
+  p.fw.command('CAL 207');
+  p.fw.command('500');                // Langkah 1: belum waktunya massa.
+  assert.equal(p.events.TARE_OK, undefined);
+  assert.ok(p.lines.some((l) => l.includes('Wizard berjalan')));
+  assert.ok(p.lines.some((l) => l.includes('Massa baru diminta pada langkah 3')));
+  p.fw.command('x');
+  assert.equal(p.events.CAL_ABORTED, 1);
+  assert.ok(p.fw.tared && p.fw.cal === null);
+  p.run(6000);
+  p.fw.command('T');
+  assert.equal(p.events.TARE_OK, 1);
+  p.run(9000);
+  p.fw.command('c');
+  p.run(80000);
+  assert.equal(p.events.CAL_ABORTED, 2);
+  assert.ok(p.lines.some((l) => l.includes('60 detik')));
+  assert.equal(p.events.CALIBRATION_OK, undefined);
+});
+
+test('demo: scan selama wizard tidak dipasangkan', () => {
+  const p = pipeline({ auto: false });
+  p.run(3000);
+  p.fw.command('c');
+  p.fw.scan('AA11');
+  assert.equal(p.events.RFID_SCAN_UNVERIFIED, 1);
+  assert.equal(p.fw.pending, null);
 });
 
 test('demo: scan saat belum stabil, busy, timeout, unpaired', () => {

@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="vendor/monolith/effects.css">
   <link rel="stylesheet" href="vendor/monolith/base.css">
   <link rel="stylesheet" href="css/monitor.css">
+  <link rel="stylesheet" href="css/console.css">
   <script type="module" src="js/monitor/main.js"></script>
 </head>
 <body>
@@ -168,20 +169,26 @@
       <section class="card console" aria-labelledby="consoleTitle">
         <div class="card-head">
           <h2 class="kicker" id="consoleTitle">KONSOL</h2>
-          <label class="check"><input type="checkbox" id="hideSensor" checked> sembunyikan [SENSOR]</label>
+          <span class="console-filters">
+            <label class="check"><input type="checkbox" id="hideSensor" checked> sembunyikan [SENSOR]</label>
+            <label class="check"><input type="checkbox" id="hideTelemetry" checked> sembunyikan TELEMETRY</label>
+          </span>
         </div>
-        <pre class="console-out" id="consoleOut" tabindex="0" aria-label="Keluaran serial"></pre>
+        <div class="console-out" id="consoleOut" role="log" tabindex="0" aria-label="Konsol serial: satu baris per kejadian, klik baris event untuk JSON mentah"></div>
         <form class="cmd" id="cmdForm">
           <span class="prompt" aria-hidden="true">$</span>
           <label class="sr-only" for="cmdInput">Perintah ke ESP32</label>
-          <input class="input" id="cmdInput" autocomplete="off" spellcheck="false" placeholder="TARE · STATUS · CAL 174">
+          <input class="input" id="cmdInput" autocomplete="off" spellcheck="false" placeholder="T · S · C · X · H">
           <button class="btn" type="submit">Kirim</button>
         </form>
         <div class="quick">
-          <button class="btn sm" type="button" data-cmd="TARE">Tare</button>
-          <button class="btn sm" type="button" data-cmd="STATUS">Status</button>
+          <button class="btn sm" type="button" data-cmd="T" title="TARE: platform harus kosong">T · Tare</button>
+          <button class="btn sm" type="button" data-cmd="S">S · Status</button>
+          <button class="btn sm" type="button" data-cmd="C" title="Wizard kalibrasi: kosong, beban acuan, massa">C · Kalibrasi</button>
           <button class="btn sm" type="button" data-cmd="PING">Ping</button>
+          <button class="btn sm" type="button" data-cmd="H">H · Help</button>
         </div>
+        <div id="calPanel"></div>
       </section>
     </div>
   </main>

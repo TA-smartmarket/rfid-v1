@@ -377,7 +377,7 @@ export class TrolleyScene {
     if (vm.pending) {
       this.pendingTag.hidden = false;
       const secs = Math.ceil(vm.pending.remainingMs / 1000);
-      const html = `<b>${vm.pending.mode === 'remove' ? 'Menunggu barang diangkat' : 'Menunggu barang masuk'}</b>` +
+      const html = `<b>${vm.pending.mode === 'remove' ? 'MENUNGGU BARANG DIANGKAT' : 'MENUNGGU BARANG MASUK'}</b>` +
         `<span>${escapeHtml(vm.pending.name)} · ${escapeHtml(vm.pending.uid)}</span><span class="count">${secs} dtk</span>`;
       if (html !== this.pendingHtml) {
         this.pendingHtml = html;

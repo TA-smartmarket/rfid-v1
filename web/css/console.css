@@ -1,0 +1,49 @@
+/* Konsol ringkas (js/console-view.js) dan panel wizard kalibrasi (js/cal-panel.js).
+   Dipakai index.html dan monitor.html. Hanya token Monolith, tanpa kode warna langsung. */
+
+.cl {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-4);
+  padding: 1px var(--space-2); border-radius: var(--radius-sm);
+  white-space: normal;
+}
+.cl-time { flex: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.cl-seq { flex: none; min-width: 5ch; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cl-head { flex: none; color: var(--text-strong); font-weight: var(--fw-medium); }
+.cl-body { flex: 1 1 12ch; min-width: 0; color: var(--text-body); overflow-wrap: anywhere; }
+
+.cl.lvl-ok .cl-head { color: var(--status-ok); }
+.cl.lvl-warn .cl-head, .cl.lvl-warn:not(:has(.cl-head)) .cl-body { color: var(--status-warn); }
+.cl.lvl-error .cl-head { color: var(--status-danger); }
+.cl.lvl-muted .cl-body { color: var(--text-faint); }
+.cl.lvl-sys .cl-body { color: var(--status-warn); }
+.cl.lvl-echo .cl-seq, .cl.lvl-echo .cl-head { color: var(--text-strong); }
+
+.cl[data-json] { cursor: pointer; }
+.cl[data-json]:hover { background: var(--bg-hover); }
+.cl[data-json]:focus-visible { outline: var(--border-width) solid var(--border-hover); outline-offset: -1px; }
+.cl[aria-expanded="true"] { background: var(--bg-elevated); }
+.cl-json {
+  margin: 0 0 var(--space-3); padding: var(--space-3) var(--space-4);
+  color: var(--text-muted); background: var(--bg-surface);
+  border-left: var(--border-width) solid var(--border-strong);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* Panel wizard kalibrasi */
+.cal-panel {
+  margin-top: var(--space-4); padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--status-info); border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.cal-panel[hidden] { display: none; }
+.cal-panel[data-result="ok"] { border-color: var(--status-ok); }
+.cal-panel[data-result="aborted"], .cal-panel[data-result="timeout"], .cal-panel[data-result="reboot"] { border-color: var(--status-warn); }
+.cal-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
+.cal-step { font-size: var(--text-xs); color: var(--status-info); }
+.cal-panel[data-result="ok"] .cal-step { color: var(--status-ok); }
+.cal-instr { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--text-body); }
+.cal-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin-top: var(--space-4); }
+.cal-form[hidden], .cal-form [hidden] { display: none; }
+.cal-mass { display: flex; flex-direction: column; gap: var(--space-2); flex: 1 1 9rem; min-width: 0; }
+.cal-mass .label { font-size: var(--text-2xs); color: var(--text-muted); }
+.cal-mass .input { width: 100%; }
