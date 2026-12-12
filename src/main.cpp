@@ -43,6 +43,9 @@ constexpr uint8_t SATURATION_CONFIRM = 3;     // Sampel jenuh berturut-turut seb
 constexpr float DRIFT_TRACK_G_PER_S = 1.0f;   // Laju maksimum koreksi drift; barang masuk jauh lebih cepat.
 constexpr float AUTO_ZERO_BAND_G = 10.0f;     // Auto-zero hanya saat platform praktis kosong.
 constexpr uint32_t DRIFT_TRACK_MAX_DT_MS = 100;
+// Barang keluar tanpa scan dicocokkan dengan daftar barang di troli (berat cocok).
+constexpr float MATCH_TOLERANCE_G = 10.0f;    // Selisih maks. berat turun vs berat saat masuk; nilai awal.
+constexpr uint8_t CART_MAX = 32;              // Kapasitas daftar barang di RAM.
 // Wizard kalibrasi C. Ambang counts dipakai bila faktor belum ada; nilai tuning dari
 // noise diam 1-3 g pada faktor -480 s.d. -570 counts/g (uji Oktober), belum diukur ulang.
 constexpr uint32_t CAL_STEP_TIMEOUT_MS = 60000;  // Batal bila satu langkah tidak maju.
@@ -97,6 +100,34 @@ struct PendingScan {
   uint32_t scannedAtMs = 0;
 };
 PendingScan pending;
+
+// Daftar barang di troli, diisi ITEM_ADDED. Hanya untuk mencocokkan barang yang keluar;
+// keranjang lengkap tetap disusun konsumen (web/koordinator) dari event.
+struct CartItem {
+  char uid[21];
+  float addedG;
+};
+CartItem cartItems[CART_MAX];
+uint8_t cartCount = 0;
+
+// WAIT_TAG: berat sudah turun dan cocok dengan dua barang atau lebih; menunggu scan
+// barang yang diangkat. Selama aktif, daftar barang tidak berubah sehingga indeks tetap sah.
+struct RemovalWait {
+  bool active = false;
+  float dropG = 0.0f;              // Delta penurunan (negatif).
+  uint32_t startedMs = 0;
+  uint8_t candidates[CART_MAX] = {};  // Indeks ke cartItems.
+  uint8_t candidateCount = 0;
+};
+RemovalWait removalWait;
+
+// Barang terakhir yang keluar lewat berat cocok; scan UID-nya dalam 10 detik = konfirmasi.
+struct RecentAutoRemoval {
+  bool active = false;
+  char uid[21] = {};
+  uint32_t atMs = 0;
+};
+RecentAutoRemoval recentAuto;
 bool buzzerReady = false;
 
 bool buttonPressed = false;        // Status tombol setelah debounce.
@@ -135,6 +166,7 @@ constexpr IndicatorPattern PATTERN_ADDED = {1, 1, {300}};
 constexpr IndicatorPattern PATTERN_REMOVED = {1, 3, {100, 100, 100}};
 constexpr IndicatorPattern PATTERN_WARNING = {2, 5, {60, 60, 60, 60, 60}};
 constexpr IndicatorPattern PATTERN_ALARM = {3, 5, {400, 200, 400, 200, 400}};
+constexpr IndicatorPattern PATTERN_SCAN_NEEDED = {2, 3, {200, 150, 200}};  // Minta scan barang yang diangkat.
 constexpr IndicatorPattern PATTERN_FAULT = {4, 1, {1000}};
 constexpr IndicatorPattern PATTERN_CAL_START = {2, 1, {150}};
 constexpr IndicatorPattern PATTERN_CAL_ZERO = {2, 1, {50}};
@@ -154,6 +186,7 @@ const EventIndicator EVENT_INDICATORS[] = {
   {"RFID_SCAN_UNVERIFIED", &PATTERN_WARNING},
   {"TAG_TIMEOUT", &PATTERN_WARNING},
   {"WEIGHT_CHANGED_UNPAIRED", &PATTERN_ALARM},
+  {"REMOVAL_SCAN_NEEDED", &PATTERN_SCAN_NEEDED},
   {"HX711_TIMEOUT", &PATTERN_FAULT},
   {"HX711_SATURATION", &PATTERN_FAULT},
   {"RFID_OFFLINE", &PATTERN_FAULT},
@@ -172,7 +205,8 @@ bool buzzerOn = false;
 
 // Deklarasi eksplisit agar default argument juga aman saat disalin ke .ino.
 void sendToServerPlaceholder(const char *event, const char *uid = nullptr,
-                             bool hasDelta = false, float deltaG = 0.0f);
+                             bool hasDelta = false, float deltaG = 0.0f,
+                             const char *match = nullptr);
 void abortCalWizard(const char *reason, bool restore);
 
 bool calWizardActive() { return cal.step != CAL_IDLE; }
@@ -254,8 +288,9 @@ long median3(long a, long b, long c) {
 }
 
 // Boundary TX. Fungsi ini HANYA mencetak: tidak mengirim ke ESP lain.
+// match: "scan_before" | "scan_after" | "weight" untuk ITEM_ADDED/ITEM_REMOVED, selain itu null.
 void sendToServerPlaceholder(const char *event, const char *uid,
-                             bool hasDelta, float deltaG) {
+                             bool hasDelta, float deltaG, const char *match) {
   // Indikator lokal. Pertahankan baris ini saat transport asli menggantikan isi fungsi.
   playEventIndicator(event);
   Serial.println("[TX-SIMULASI] Data sudah ditransfer ke ESP utama "
@@ -274,6 +309,9 @@ void sendToServerPlaceholder(const char *event, const char *uid,
   else Serial.print("null");
   Serial.print(",\"delta_g\":");
   if (hasDelta && weightAvailable()) Serial.print(deltaG, 1);
+  else Serial.print("null");
+  Serial.print(",\"match\":");
+  if (match != nullptr) Serial.printf("\"%s\"", match);
   else Serial.print("null");
   Serial.printf(",\"stable\":%s,\"calibrated\":%s,\"tared\":%s,"
                 "\"hx711_online\":%s,\"simulated\":true,"
@@ -294,6 +332,7 @@ void serviceHx711() {
       rawHistoryCount = 0;
       sendToServerPlaceholder("HX711_TIMEOUT", pending.active ? pending.uid : nullptr);
       pending.active = false;
+      removalWait.active = false;  // Gangguan sensor membatalkan WAIT_TAG tanpa event lain.
       Serial.println("[HX711] Tidak ada sampel baru. Cek kabel; "
                      "setelah pulih, kosongkan platform dan TARE ulang.");
       abortCalWizard("HX711 tidak mengirim sampel", false);
@@ -322,6 +361,7 @@ void serviceHx711() {
     }
     hxSaturated = true;
     pending.active = false;
+    removalWait.active = false;
     abortCalWizard("HX711 saturasi", false);
     return;
   }
@@ -389,13 +429,148 @@ void trackDrift() {
   }
 }
 
+void cartAdd(const char *uid, float addedG) {
+  for (uint8_t i = 0; i < cartCount; ++i) {
+    if (strcmp(cartItems[i].uid, uid) == 0) {
+      cartItems[i].addedG = addedG;
+      Serial.printf("[KERANJANG] UID=%s sudah ada di daftar; berat diperbarui.\n", uid);
+      return;
+    }
+  }
+  if (cartCount >= CART_MAX) {
+    Serial.printf("[KERANJANG] Daftar penuh (%u barang); UID=%s tidak disimpan, "
+                  "keluarnya tanpa scan tidak dapat dicocokkan.\n",
+                  static_cast<unsigned int>(CART_MAX), uid);
+    return;
+  }
+  strcpy(cartItems[cartCount].uid, uid);
+  cartItems[cartCount].addedG = addedG;
+  ++cartCount;
+}
+
+void cartRemove(const char *uid) {
+  char key[21];
+  strcpy(key, uid);  // uid bisa menunjuk ke entri yang akan digeser.
+  for (uint8_t i = 0; i < cartCount; ++i) {
+    if (strcmp(cartItems[i].uid, key) != 0) continue;
+    for (uint8_t j = i + 1; j < cartCount; ++j) cartItems[j - 1] = cartItems[j];
+    --cartCount;
+    return;
+  }
+  Serial.printf("[KERANJANG] UID=%s tidak ada di daftar barang.\n", key);
+}
+
+void cartClear(const char *reason) {
+  if (cartCount == 0) return;
+  Serial.printf("[KERANJANG] %s; daftar barang dikosongkan (%u barang).\n", reason,
+                static_cast<unsigned int>(cartCount));
+  cartCount = 0;
+}
+
+void printCart() {
+  Serial.printf("[KERANJANG] %u barang", static_cast<unsigned int>(cartCount));
+  for (uint8_t i = 0; i < cartCount; ++i) {
+    Serial.printf("%s%s %.1f g", i == 0 ? ": " : ", ", cartItems[i].uid, cartItems[i].addedG);
+  }
+  Serial.println();
+}
+
+// Indeks barang yang berat masuknya cocok dengan penurunan deltaG (negatif).
+uint8_t findCandidates(float deltaG, uint8_t *out) {
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < cartCount; ++i) {
+    if (fabsf(-deltaG - cartItems[i].addedG) <= MATCH_TOLERANCE_G) out[count++] = i;
+  }
+  return count;
+}
+
+const char *matchLabel(const char *match) {
+  if (strcmp(match, "weight") == 0) return "berat cocok";
+  if (strcmp(match, "scan_after") == 0) return "scan setelah angkat";
+  return "scan sebelum angkat";
+}
+
+void sendItemRemoved(const char *uid, float deltaG, const char *match) {
+  Serial.printf("\n*** [ITEM_REMOVED] UID=%s | berkurang=%.3f kg | %s | total=%.3f kg ***\n",
+                uid, -deltaG / 1000.0, matchLabel(match), weightG / 1000.0);
+  sendToServerPlaceholder("ITEM_REMOVED", uid, true, deltaG, match);
+  cartRemove(uid);
+}
+
+void closeRemovalWaitUnpaired() {
+  removalWait.active = false;
+  sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED", nullptr, true, removalWait.dropG);
+}
+
+// Berat turun tanpa scan: satu kandidat = keluar otomatis, beberapa = minta scan, nol = unpaired.
+void handleDrop(float deltaG) {
+  uint8_t found[CART_MAX];
+  const uint8_t count = findCandidates(deltaG, found);
+  if (count == 1) {
+    char uid[21];
+    strcpy(uid, cartItems[found[0]].uid);
+    sendItemRemoved(uid, deltaG, "weight");
+    recentAuto.active = true;
+    strcpy(recentAuto.uid, uid);
+    recentAuto.atMs = millis();
+  } else if (count >= 2) {
+    removalWait.active = true;
+    removalWait.dropG = deltaG;
+    removalWait.startedMs = millis();
+    removalWait.candidateCount = count;
+    memcpy(removalWait.candidates, found, count);
+    sendToServerPlaceholder("REMOVAL_SCAN_NEEDED", nullptr, true, deltaG);
+    Serial.printf("[RFID] Berat turun %.1f g; cocok dengan %u barang:", -deltaG,
+                  static_cast<unsigned int>(count));
+    for (uint8_t i = 0; i < count; ++i) {
+      const CartItem &item = cartItems[found[i]];
+      Serial.printf(" %s (%.1f g)", item.uid, item.addedG);
+    }
+    Serial.println(". Scan barang yang barusan diangkat dalam 10 detik.");
+  } else {
+    sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED", nullptr, true, deltaG);
+  }
+}
+
+// WAIT_TAG menerima scan. true = scan sudah dipakai (barang kandidat keluar).
+bool handleRemovalScan(const char *uid) {
+  for (uint8_t i = 0; i < removalWait.candidateCount; ++i) {
+    if (strcmp(cartItems[removalWait.candidates[i]].uid, uid) != 0) continue;
+    removalWait.active = false;
+    sendItemRemoved(uid, removalWait.dropG, "scan_after");
+    return true;
+  }
+  Serial.printf("[RFID] UID=%s tidak cocok dengan berat yang turun; penurunan dicatat tanpa pasangan.\n",
+                uid);
+  closeRemovalWaitUnpaired();
+  return false;
+}
+
+// Scan UID yang baru keluar lewat berat cocok, dalam 10 detik, dianggap konfirmasi (sekali).
+bool isConfirmScan(const char *uid, uint32_t now) {
+  if (!recentAuto.active) return false;
+  if (static_cast<uint32_t>(now - recentAuto.atMs) >= TAG_TIMEOUT_MS) {
+    recentAuto.active = false;
+    return false;
+  }
+  if (strcmp(uid, recentAuto.uid) != 0) return false;
+  recentAuto.active = false;
+  return true;
+}
+
 void serviceWeightEvents() {
   if (calWizardActive()) return;  // Wizard memegang timbangan: tanpa event berat dan koreksi drift.
+  const uint32_t now = millis();
   if (pending.active &&
-      static_cast<uint32_t>(millis() - pending.scannedAtMs) >= TAG_TIMEOUT_MS) {
+      static_cast<uint32_t>(now - pending.scannedAtMs) >= TAG_TIMEOUT_MS) {
     sendToServerPlaceholder("TAG_TIMEOUT", pending.uid);
     pending.active = false;
     Serial.println("[RFID] Waktu habis; tidak ada perubahan berat stabil yang cocok.");
+  }
+  if (removalWait.active &&
+      static_cast<uint32_t>(now - removalWait.startedMs) >= TAG_TIMEOUT_MS) {
+    Serial.println("[RFID] Waktu habis; barang yang diangkat tidak discan.");
+    closeRemovalWaitUnpaired();
   }
   if (!weightAvailable() || !stable) return;
   if (!baselineValid) {
@@ -415,7 +590,11 @@ void serviceWeightEvents() {
   const float reference = pending.active ? pending.referenceG : baselineG;
   const float delta = weightG - reference;
   if (fabs(delta) < CHANGE_THRESHOLD_G) {
-    if (!pending.active) trackDrift();
+    if (!pending.active && !removalWait.active) {
+      trackDrift();
+      // Platform kosong berarti tidak ada barang: tambal selisih dengan keranjang konsumen.
+      if (cartCount > 0 && fabs(weightG) < CHANGE_THRESHOLD_G) cartClear("Platform kosong");
+    }
     return;
   }
 
@@ -423,12 +602,17 @@ void serviceWeightEvents() {
     if (delta > 0) {
       Serial.printf("\n*** [ITEM_ADDED] UID=%s | bertambah=%.3f kg | total=%.3f kg ***\n",
                     pending.uid, delta / 1000.0, weightG / 1000.0);
+      sendToServerPlaceholder("ITEM_ADDED", pending.uid, true, delta, "scan_before");
+      cartAdd(pending.uid, delta);
+    } else {
+      sendItemRemoved(pending.uid, delta, "scan_before");
     }
-    sendToServerPlaceholder(delta > 0 ? "ITEM_ADDED" : "ITEM_REMOVED",
-                            pending.uid, true, delta);
     pending.active = false;
   } else {
-    sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED", nullptr, true, delta);
+    // Perubahan baru menutup penurunan sebelumnya yang belum discan.
+    if (removalWait.active) closeRemovalWaitUnpaired();
+    if (delta < 0) handleDrop(delta);
+    else sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED", nullptr, true, delta);
   }
   baselineG = weightG;  // Perubahan ini hanya dilaporkan sekali.
 }
@@ -560,6 +744,14 @@ void serviceRfid() {
     return;
   }
 
+  // WAIT_TAG: scan kandidat mengeluarkan barang; UID lain menutup penurunan lalu diproses biasa.
+  if (removalWait.active && handleRemovalScan(uid)) return;
+  if (!pending.active && isConfirmScan(uid, now)) {
+    Serial.printf("[RFID] UID=%s sudah keluar (berat cocok); scan dianggap konfirmasi.\n", uid);
+    playPattern(PATTERN_READY);
+    return;
+  }
+
   if (pending.active) {
     sendToServerPlaceholder("RFID_BUSY", uid);
     Serial.println("[RFID] Selesaikan scan sebelumnya; tag baru tidak menggantinya.");
@@ -587,13 +779,15 @@ void printHelp() {
   Serial.println("Kalibrasi C: kosongkan platform, tunggu tik; taruh beban acuan, tunggu 2 tik; "
                  "ketik massanya dalam gram.");
   Serial.println("Tombol GPIO25: klik = TARE (platform kosong); tahan 2 detik = kalibrasi C.");
+  Serial.println("Barang masuk: scan lalu taruh. Barang keluar: angkat saja; bila berbunyi 2 bip "
+                 "(berat cocok dengan beberapa barang), scan barang yang diangkat.");
   Serial.println("Tampilan berat dalam kg; massa kalibrasi dan field JSON weight_g/delta_g dalam gram.");
   Serial.println("Faktor disimpan jika NVS berhasil. Setelah restart cukup T saat platform kosong.");
 }
 
 // Dipakai perintah TARE (Serial dan RX) serta tombol GPIO25; syaratnya sama.
 bool tryTare() {
-  if (pending.active || !hxOnline || sampleCount != WINDOW_SIZE ||
+  if (pending.active || removalWait.active || !hxOnline || sampleCount != WINDOW_SIZE ||
       (calibrated && rawRange / fabs(scaleFactor) > STABLE_BAND_G)) {
     Serial.println("\n*** [TARE DITOLAK] Tunggu sampel penuh, berat diam, "
                    "dan scan selesai. ***");
@@ -602,6 +796,7 @@ bool tryTare() {
   rawOffset = rawMean;
   tared = true;
   calLoadOnPlatform = false;  // TARE menyatakan platform kosong.
+  cartClear("TARE");
   resetWindow();
   Serial.printf("\n*** [TARE OK] Offset=%.0f counts. Tunggu pembacaan stabil lagi. ***\n", rawOffset);
   sendToServerPlaceholder("TARE_OK");
@@ -634,7 +829,7 @@ void applyCalibration(float factor) {
 void calibrateKnownMass(const char *massText) {
   float knownMassG = 0.0f;
   if (!parseNumber(massText, knownMassG) || knownMassG <= 0 || !hxOnline ||
-      sampleCount != WINDOW_SIZE || !tared || pending.active) {
+      sampleCount != WINDOW_SIZE || !tared || pending.active || removalWait.active) {
     Serial.println("\n*** [CAL DITOLAK] Ketik C untuk kalibrasi terpandu, atau T saat platform "
                    "kosong, taruh beban, tunggu diam, lalu CAL <gram>. ***");
     return;
@@ -678,7 +873,7 @@ void calEnterStep(CalStep step) {
 
 // Dipakai perintah C dan tombol tahan 2 detik. Ditolak: pola peringatan tanpa event.
 bool startCalWizard() {
-  if (pending.active || !hxOnline || hxSaturated || sampleCount != WINDOW_SIZE) {
+  if (pending.active || removalWait.active || !hxOnline || hxSaturated || sampleCount != WINDOW_SIZE) {
     Serial.println("\n*** [CAL DITOLAK] Tunggu sampel penuh, HX711 terbaca, "
                    "dan scan selesai. ***");
     playPattern(PATTERN_WARNING);
@@ -752,6 +947,7 @@ void serviceCalWizard() {
     Serial.printf("\n*** [CAL] Langkah 2/3: nol=%.0f counts. Taruh beban acuan, lepas tangan, "
                   "tunggu diam. ***\n", cal.zeroRaw);
     sendToServerPlaceholder("CAL_ZERO_OK");
+    cartClear("Nol wizard kalibrasi");
   } else if (cal.step == CAL_LOAD) {
     const bool loaded = fabs(rawMean - cal.zeroRaw) >= fmax(10.0 * rawRange, CAL_LOAD_MIN_COUNTS);
     if (!calConditionHeld(loaded && calWindowQuiet())) return;
@@ -801,6 +997,7 @@ void handleCommand(char *command, bool fromServer) {
   const bool isOldCal = strncmp(command, "CAL ", 4) == 0;
   if (is("S") || is("STATUS") || is("GET_STATUS")) {
     sendToServerPlaceholder("STATUS");
+    printCart();
   } else if (is("PING")) {
     sendToServerPlaceholder("PONG");
   } else if ((is("H") || is("HELP")) && !fromServer) {

@@ -102,6 +102,35 @@ void expectPattern(const char *eventName, const std::vector<uint32_t> &pulses) {
   assert(trace.buzzer == pulses && trace.led == pulses);
   assert(!buzzing() && !ledHigh());
 }
+// Berat total di platform (gram) setelah calibrate(): TARE di raw 200000, faktor -320 counts/g.
+long rawFor(float grams) { return 200000 - lround(grams * 320.0f); }
+void setWeight(float grams, int n = 25) { samples(rawFor(grams), n); }
+// Scan tag lalu taruh barang sampai berat total menjadi totalG.
+void addItem(byte tag, float totalG) {
+  scan(tag);
+  setWeight(totalG);
+}
+// Baris payload pertama dengan event dan uid tertentu (uid nullptr = null); "" bila tidak ada.
+std::string payloadFor(const char *eventName, const char *uid) {
+  const std::string key = std::string("\"event\":\"") + eventName + "\",\"uid\":" +
+                          (uid ? std::string("\"") + uid + "\"" : std::string("null"));
+  const size_t at = Serial.output.find(key);
+  if (at == std::string::npos) return "";
+  const size_t lineStart = Serial.output.rfind('\n', at);
+  const size_t begin = lineStart == std::string::npos ? 0 : lineStart + 1;
+  return Serial.output.substr(begin, Serial.output.find('\n', at) - begin);
+}
+bool has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
+// Dua barang 85 g (10111213) dan 95 g (20212223), lalu 85 g diangkat: dua kandidat.
+void ambiguousDrop() {
+  addItem(0x10, 85);
+  addItem(0x20, 180);
+  assert(cartCount == 2);
+  Serial.output.clear();
+  setWeight(95);
+  assert(removalWait.active && event("REMOVAL_SCAN_NEEDED"));
+}
+
 void calibrate() {
   samples(200000);
   command("TARE");
@@ -353,6 +382,7 @@ int main(int argc, char **argv) {
         expectPattern(warning, {60, 60, 60});
       }
       expectPattern("WEIGHT_CHANGED_UNPAIRED", {400, 400, 400});
+      expectPattern("REMOVAL_SCAN_NEEDED", {200, 200});
       for (const char *fault : {"HX711_TIMEOUT", "HX711_SATURATION", "RFID_OFFLINE"}) {
         expectPattern(fault, {1000});
       }
@@ -653,6 +683,167 @@ int main(int argc, char **argv) {
       scan(1);
       samples(144320);
       assert(event("ITEM_ADDED"));
+    } else if (scenario == "remove_by_weight") {
+      // Data sesi uji ens2: tiga barang masuk dengan scan, keluar tanpa scan.
+      scanBytes({0x64, 0xF1, 0x40, 0xCE});
+      setWeight(85.4f);
+      scanBytes({0xD4, 0xB8, 0x3E, 0xCE});
+      setWeight(220.4f);
+      scanBytes({0x14, 0xC0, 0x3E, 0xCE});
+      setWeight(593.4f);
+      assert(eventCount("ITEM_ADDED") == 3 && cartCount == 3);
+      Serial.output.clear();
+      toneCalls = 0;
+      setWeight(215.6f);  // -377,8 g; berat masuk 373,0 g.
+      std::string line = payloadFor("ITEM_REMOVED", "14C03ECE");
+      assert(has(line, "\"delta_g\":-377.8") && has(line, "\"match\":\"weight\""));
+      assert(printed("| berat cocok |") && toneCalls >= 1);  // Pola per event: indicator_patterns.
+      setWeight(78.9f);   // -136,7 g; berat masuk 135,0 g.
+      assert(has(payloadFor("ITEM_REMOVED", "D4B83ECE"), "\"match\":\"weight\""));
+      setWeight(-5.7f);   // -84,6 g; berat masuk 85,4 g.
+      assert(has(payloadFor("ITEM_REMOVED", "64F140CE"), "\"match\":\"weight\""));
+      assert(cartCount == 0 && eventCount("ITEM_REMOVED") == 3);
+      assert(!event("WEIGHT_CHANGED_UNPAIRED") && !event("REMOVAL_SCAN_NEEDED"));
+    } else if (scenario == "remove_no_match") {
+      addItem(1, 100);
+      Serial.output.clear();
+      setWeight(40);  // Turun 60 g, berat masuk 100 g: tidak cocok.
+      assert(event("WEIGHT_CHANGED_UNPAIRED") && !event("ITEM_REMOVED") && cartCount == 1);
+      setWeight(0);   // Turun 40 g, tidak cocok; lalu platform kosong mengosongkan daftar.
+      assert(eventCount("WEIGHT_CHANGED_UNPAIRED") == 2 && cartCount == 0);
+      assert(printed("[KERANJANG] Platform kosong; daftar barang dikosongkan (1 barang)."));
+    } else if (scenario == "remove_confirm") {
+      addItem(1, 174);
+      setWeight(0);
+      assert(has(payloadFor("ITEM_REMOVED", "01020304"), "\"match\":\"weight\""));
+      Serial.output.clear();
+      scan(1);  // Kebiasaan scan setelah barang keluar otomatis.
+      assert(printed("sudah keluar (berat cocok); scan dianggap konfirmasi"));
+      assert(!event("RFID_SCAN") && !pending.active && activePattern == &PATTERN_READY);
+      setWeight(0, 105);
+      assert(!event("TAG_TIMEOUT") && !event("WEIGHT_CHANGED_UNPAIRED"));
+      scan(1);  // Konfirmasi hanya sekali.
+      assert(event("RFID_SCAN") && pending.active);
+      setWeight(0, 105);
+      assert(event("TAG_TIMEOUT"));
+      addItem(2, 200);
+      setWeight(0);
+      assert(has(payloadFor("ITEM_REMOVED", "02030405"), "\"match\":\"weight\""));
+      setWeight(0, 101);  // Lewat 10 detik: scan diproses normal.
+      Serial.output.clear();
+      scan(2);
+      assert(event("RFID_SCAN") && pending.active && !printed("konfirmasi"));
+    } else if (scenario == "match_tolerance") {
+      addItem(1, 100);
+      addItem(0x20, 400);
+      Serial.output.clear();
+      setWeight(310);  // Turun 90,0 g: selisih 10,0 g dari 100 g = cocok.
+      assert(has(payloadFor("ITEM_REMOVED", "01020304"), "\"match\":\"weight\""));
+      addItem(0x30, 410);
+      Serial.output.clear();
+      setWeight(320.1f);  // Turun 89,9 g: selisih 10,1 g = tidak cocok.
+      assert(event("WEIGHT_CHANGED_UNPAIRED") && !event("ITEM_REMOVED") && cartCount == 2);
+    } else if (scenario == "cart_list") {
+      addItem(1, 100);
+      scan(1);
+      setWeight(220);  // UID sama masuk lagi: berat diperbarui, tidak dobel.
+      assert(eventCount("ITEM_ADDED") == 2 && cartCount == 1 && fabs(cartItems[0].addedG - 120) < 0.1);
+      assert(printed("UID=01020304 sudah ada di daftar; berat diperbarui."));
+      char uid[21];
+      for (int i = 0; i < 32; ++i) {
+        snprintf(uid, sizeof(uid), "C0FFEE%02X", i);
+        cartAdd(uid, 25);
+      }
+      assert(cartCount == 32 && printed("Daftar penuh (32 barang); UID=C0FFEE1F tidak disimpan"));
+      command("S");
+      assert(event("STATUS") && printed("[KERANJANG] 32 barang: 01020304 120.0 g, C0FFEE00 25.0 g"));
+      command("TARE");
+      assert(event("TARE_OK") && cartCount == 0);
+      assert(printed("[KERANJANG] TARE; daftar barang dikosongkan (32 barang)."));
+      // TARE tadi diambil saat 220 g di platform: raw itu kini berarti 0 g.
+      const long emptyRaw = rawFor(220);
+      samples(emptyRaw);
+      cartAdd("AABBCCDD", 50);
+      command("C");
+      samples(emptyRaw);
+      assert(event("CAL_ZERO_OK") && cartCount == 0);
+      assert(printed("[KERANJANG] Nol wizard kalibrasi; daftar barang dikosongkan (1 barang)."));
+      command("X");
+      samples(emptyRaw);
+      cartAdd("AABBCCDD", 50);
+      samples(emptyRaw);
+      assert(cartCount == 0 && printed("[KERANJANG] Platform kosong; daftar barang dikosongkan (1 barang)."));
+      command("S");
+      assert(printed("[KERANJANG] 0 barang\n"));
+    } else if (scenario == "match_field") {
+      scan(1);
+      std::string line = payloadFor("RFID_SCAN", "01020304");
+      assert(has(line, "\"match\":null"));
+      setWeight(174);
+      assert(has(payloadFor("ITEM_ADDED", "01020304"), "\"match\":\"scan_before\""));
+      command("S");
+      assert(has(payloadFor("STATUS", nullptr), "\"match\":null"));
+      scan(1);
+      setWeight(0);
+      assert(has(payloadFor("ITEM_REMOVED", "01020304"), "\"match\":\"scan_before\""));
+      assert(printed("| scan sebelum angkat |") && cartCount == 0);
+      // Semua payload membawa field match tepat setelah delta_g.
+      size_t lines = 0;
+      for (size_t at = Serial.output.find("{\"device_id\""); at != std::string::npos;
+           at = Serial.output.find("{\"device_id\"", at + 1)) {
+        const std::string payload = Serial.output.substr(at, Serial.output.find('\n', at) - at);
+        assert(has(payload, ",\"match\":") && payload.find("\"delta_g\"") < payload.find("\"match\""));
+        ++lines;
+      }
+      assert(lines >= 5);
+    } else if (scenario == "wait_tag_scan") {
+      ambiguousDrop();
+      const std::string line = payloadFor("REMOVAL_SCAN_NEEDED", nullptr);
+      assert(has(line, "\"delta_g\":-85.0") && has(line, "\"match\":null"));
+      assert(printed("cocok dengan 2 barang: 10111213 (85.0 g) 20212223 (95.0 g)"));
+      assert(!event("ITEM_REMOVED") && !event("WEIGHT_CHANGED_UNPAIRED"));
+      Serial.output.clear();
+      scan(0x10);
+      const std::string removed = payloadFor("ITEM_REMOVED", "10111213");
+      assert(has(removed, "\"delta_g\":-85.0") && has(removed, "\"match\":\"scan_after\""));
+      assert(printed("| scan setelah angkat |") && !event("RFID_SCAN"));
+      assert(!removalWait.active && !pending.active && cartCount == 1);
+      assert(std::string(cartItems[0].uid) == "20212223");
+    } else if (scenario == "wait_tag_other_uid") {
+      ambiguousDrop();
+      Serial.output.clear();
+      scan(0x30);  // Barang lain yang mau dimasukkan.
+      assert(eventBefore("WEIGHT_CHANGED_UNPAIRED", "RFID_SCAN"));
+      assert(has(payloadFor("WEIGHT_CHANGED_UNPAIRED", nullptr), "\"delta_g\":-85.0"));
+      assert(!removalWait.active && pending.active && std::string(pending.uid) == "30313233");
+      assert(cartCount == 2 && !event("ITEM_REMOVED"));
+    } else if (scenario == "wait_tag_timeout") {
+      ambiguousDrop();
+      setWeight(95, 70);
+      assert(removalWait.active && !event("WEIGHT_CHANGED_UNPAIRED"));
+      setWeight(95, 35);  // Total > 10 detik sejak penurunan.
+      assert(!removalWait.active && event("WEIGHT_CHANGED_UNPAIRED"));
+      assert(printed("barang yang diangkat tidak discan") && cartCount == 2);
+    } else if (scenario == "wait_tag_weight_change") {
+      ambiguousDrop();
+      setWeight(300);  // Perubahan baru menutup penurunan yang belum discan.
+      assert(eventCount("WEIGHT_CHANGED_UNPAIRED") == 2 && !removalWait.active);
+      assert(eventBefore("REMOVAL_SCAN_NEEDED", "WEIGHT_CHANGED_UNPAIRED"));
+      assert(has(payloadFor("WEIGHT_CHANGED_UNPAIRED", nullptr), "\"delta_g\":-85.0"));
+    } else if (scenario == "wait_tag_guards") {
+      ambiguousDrop();
+      const float baseline = baselineG;
+      setWeight(97);  // Selisih 2 g: koreksi drift berhenti selama WAIT_TAG.
+      assert(removalWait.active && fabs(baselineG - baseline) < 0.001f);
+      command("TARE");
+      command("C");
+      command("CAL 95");
+      assert(!event("TARE_OK") && !event("CAL_STARTED") && !event("CALIBRATION_OK"));
+      assert(printed("TARE DITOLAK") && printed("CAL DITOLAK") && removalWait.active);
+      Serial.output.clear();
+      nowMs += HX_TIMEOUT_MS + 1;
+      serviceHx711();
+      assert(event("HX711_TIMEOUT") && !removalWait.active && !event("WEIGHT_CHANGED_UNPAIRED"));
     } else { assert(false); }
   }
   std::cout << Serial.output;

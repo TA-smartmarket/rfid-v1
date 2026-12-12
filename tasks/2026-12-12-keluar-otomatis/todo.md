@@ -38,32 +38,32 @@ Setiap fase kode diawali skeleton dan TODO yang disetujui pemilik.
 
 ### Tugas 4: Daftar barang dan field `match`
 **Kriteria:**
-- [ ] Daftar barang di RAM (`CART_MAX` = 32): ditambah saat `ITEM_ADDED` (UID ganda memperbarui berat), dihapus saat `ITEM_REMOVED`, dikosongkan saat boot, `TARE_OK`, `CAL_ZERO_OK`, dan platform kosong di `IDLE` (dengan log `[KERANJANG]`); barang ke-33 tidak disimpan dan dicatat di log.
-- [ ] Semua payload membawa `match`: `"scan_before"` untuk `ITEM_ADDED` dan `ITEM_REMOVED` lewat scan, `null` untuk event lain.
-- [ ] Perintah `S` mencetak isi daftar.
+- [x] Daftar barang di RAM (`CART_MAX` = 32): ditambah saat `ITEM_ADDED` (UID ganda memperbarui berat), dihapus saat `ITEM_REMOVED`, dikosongkan saat boot, `TARE_OK`, `CAL_ZERO_OK`, dan platform kosong di `IDLE` (dengan log `[KERANJANG]`); barang ke-33 tidak disimpan dan dicatat di log.
+- [x] Semua payload membawa `match`: `"scan_before"` untuk `ITEM_ADDED` dan `ITEM_REMOVED` lewat scan, `null` untuk event lain.
+- [x] Perintah `S` mencetak isi daftar.
 **Verifikasi:** skenario host baru `cart_list` dan `match_field` (spec 9.1 nomor 10–11); 28 skenario lama lulus; `pio run`. **Ketergantungan:** tidak ada. **Ukuran:** M
 **File:** `src/main.cpp`, `test/host/test_main.cpp`, `test/host/run.py`
 
 ### Tugas 5: Berat cocok dengan satu kandidat, tanpa kandidat, dan konfirmasi
 **Kriteria:**
-- [ ] Penurunan ≥ 20 g di `IDLE` dengan tepat satu kandidat (|penurunan − berat masuk| ≤ 10 g) menghasilkan `ITEM_REMOVED` dengan `match: "weight"` dan banner log `berat cocok`; tanpa kandidat menghasilkan `WEIGHT_CHANGED_UNPAIRED`.
-- [ ] Scan UID yang keluar otomatis ≤ 10 detik sebelumnya tidak mengirim `RFID_SCAN`, tidak memulai `pending`, mencetak log konfirmasi, dan berbunyi `PATTERN_READY`; konfirmasi hanya sekali.
-- [ ] Banner log keluar untuk `scan sebelum angkat` juga dicetak.
+- [x] Penurunan ≥ 20 g di `IDLE` dengan tepat satu kandidat (|penurunan − berat masuk| ≤ 10 g) menghasilkan `ITEM_REMOVED` dengan `match: "weight"` dan banner log `berat cocok`; tanpa kandidat menghasilkan `WEIGHT_CHANGED_UNPAIRED`.
+- [x] Scan UID yang keluar otomatis ≤ 10 detik sebelumnya tidak mengirim `RFID_SCAN`, tidak memulai `pending`, mencetak log konfirmasi, dan berbunyi `PATTERN_READY`; konfirmasi hanya sekali.
+- [x] Banner log keluar untuk `scan sebelum angkat` juga dicetak.
 **Verifikasi:** skenario host `remove_by_weight` (data `ens2`), `remove_no_match`, `remove_confirm`, `match_tolerance` (10,0 g cocok; 10,1 g tidak). **Ketergantungan:** 4. **Ukuran:** M
 **File:** `src/main.cpp`, `test/host/test_main.cpp`, `test/host/run.py`
 
 ### Tugas 6: State `WAIT_TAG`
 **Kriteria:**
-- [ ] Dua kandidat atau lebih menghasilkan `REMOVAL_SCAN_NEEDED` (`uid` null, `delta_g` penurunan) dengan `PATTERN_SCAN_NEEDED` {200, 150, 200}, lalu `WAIT_TAG`.
-- [ ] Di `WAIT_TAG`: scan kandidat → `ITEM_REMOVED` `match: "scan_after"` tanpa `RFID_SCAN`; scan bukan kandidat → `WEIGHT_CHANGED_UNPAIRED` lalu scan diproses normal; perubahan berat ≥ 20 g atau 10 detik → `WEIGHT_CHANGED_UNPAIRED`; gangguan HX711 membatalkan tanpa event tambahan.
-- [ ] Koreksi drift berhenti, serta TARE dan wizard ditolak selama `WAIT_TAG`.
+- [x] Dua kandidat atau lebih menghasilkan `REMOVAL_SCAN_NEEDED` (`uid` null, `delta_g` penurunan) dengan `PATTERN_SCAN_NEEDED` {200, 150, 200}, lalu `WAIT_TAG`.
+- [x] Di `WAIT_TAG`: scan kandidat → `ITEM_REMOVED` `match: "scan_after"` tanpa `RFID_SCAN`; scan bukan kandidat → `WEIGHT_CHANGED_UNPAIRED` lalu scan diproses normal; perubahan berat ≥ 20 g atau 10 detik → `WEIGHT_CHANGED_UNPAIRED`; gangguan HX711 membatalkan tanpa event tambahan.
+- [x] Koreksi drift berhenti, serta TARE dan wizard ditolak selama `WAIT_TAG`.
 **Verifikasi:** skenario host `wait_tag_scan`, `wait_tag_other_uid`, `wait_tag_timeout`, `wait_tag_weight_change`, `wait_tag_guards`; semua skenario lulus; `pio run`. **Ketergantungan:** 5. **Ukuran:** M
 **File:** `src/main.cpp`, `test/host/test_main.cpp`, `test/host/run.py`
 
 ### Titik cek B
-- [ ] `python test/host/run.py` lulus (28 lama + baru); `pio run` berhasil tanpa warning baru.
-- [ ] Contoh keluaran Serial skenario `ens2` ditunjukkan ke pemilik.
-- [ ] Commit: "feat(firmware): barang keluar dengan berat cocok dan scan susulan".
+- [x] `python test/host/run.py` lulus (28 lama + baru); `pio run` berhasil tanpa warning baru.
+- [x] Contoh keluaran Serial skenario `ens2` ditunjukkan ke pemilik.
+- [x] Commit: "feat(firmware): barang keluar dengan berat cocok dan scan susulan".
 
 ## Fase 3: Web
 

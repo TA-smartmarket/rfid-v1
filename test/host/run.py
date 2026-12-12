@@ -15,7 +15,10 @@ scenarios = ["startup", "restart", "rfid_offline", "rfid_health", "rfid_invalid"
              "cal_wizard", "cal_wizard_uncalibrated", "cal_wizard_abort", "cal_wizard_guards",
              "busy_timeout", "timeout_recovery", "commands", "kg_noise",
              "saturation", "storage_failure", "wraparound", "indicators", "indicators_wrap",
-             "buzzer_failure", "glitch", "drift"]
+             "buzzer_failure", "glitch", "drift",
+             "cart_list", "match_field", "remove_by_weight", "remove_no_match", "remove_confirm",
+             "match_tolerance", "wait_tag_scan", "wait_tag_other_uid", "wait_tag_timeout",
+             "wait_tag_weight_change", "wait_tag_guards"]
 with tempfile.TemporaryDirectory(prefix="rfid-tests-") as temporary:
     build = Path(temporary)
     for name in ["Arduino.h", "SPI.h", "MFRC522.h", "HX711.h", "Preferences.h"]:
