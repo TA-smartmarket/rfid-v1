@@ -62,7 +62,7 @@ Pin lama (HX711 di DOUT 15 dan SCK 4, LED di 25, buzzer di 26) hanya ada di `doc
 - **Kode tempelan dari aplikasi chat** pernah kehilangan semua operator `||` dan membawa pin lama. Pulihkan `src/main.cpp` dari git, bukan dari tempelan.
 - **Reset loop `rst:0x3 (SW_RESET)`** tepat setelah `entry 0x400805e4`, tanpa satu baris pun dari firmware, berarti bootloader menolak app di flash, misalnya karena upload terpotong. Tutup semua Serial Monitor dan dashboard, lalu upload ulang.
 - **`[SENSOR] raw=0` terus-menerus dengan `hx711_online: true`** berarti HX711 tidak mendapat catu atau GND (DOUT tertahan LOW). Firmware belum mendeteksi raw nol atau konstan: `TARE` tetap diterima dengan offset 0, sedangkan `CAL` ditolak. Raw yang tertahan di 8.388.607 menunjuk ke sisi analog (A+/A−/E+/E−).
-- **Modul RC522 ini melaporkan `VersionReg=0xB2`.** Nilai itu tidak dipetakan pustaka MFRC522 1.4.12 (FM17522 = 0x88), jadi identitas chip belum diketahui. Sebut "modul kompatibel RC522" dan ukur jarak baca sendiri.
+- **Modul RC522 ini melaporkan `VersionReg=0xB2` (12 Des 2026 berubah menjadi `0x82`, penyebab belum diketahui).** Nilai itu tidak dipetakan pustaka MFRC522 1.4.12 (FM17522 = 0x88), jadi identitas chip belum diketahui. Sebut "modul kompatibel RC522" dan ukur jarak baca sendiri.
 - **Port COM hanya bisa dipakai satu aplikasi.** Tutup Serial Monitor PlatformIO sebelum memakai Web Serial atau bridge, dan sebelum upload.
 - **Kontrak firmware–web:** mengubah format payload JSON atau log `[SENSOR]` di firmware wajib diikuti perubahan parser dan simulator web. Aturannya ada di `.claude/rules/kontrak-firmware-web.md`.
 
