@@ -1,9 +1,13 @@
 // Simulator firmware ESP32 sensor untuk mencoba web tanpa hardware.
 // Mencetak baris persis seperti src/main.cpp: payload JSON, log [SENSOR], dan pesan lain.
-// Logika event (stabil, ambang 20 g, timeout 10 dtk, busy) meniru serviceWeightEvents().
+// Logika event (stabil, ambang 20 g, timeout 10 dtk, busy) meniru serviceWeightEvents(),
+// termasuk barang keluar dengan berat cocok, WAIT_TAG, dan scan konfirmasi.
 
 const DEVICE_ID = 'TROLLEY_SENSOR_01';
 const THRESHOLD_G = 20;
+const MATCH_TOLERANCE_G = 10;     // Berat turun vs berat masuk (firmware MATCH_TOLERANCE_G).
+const CART_MAX = 32;
+const MATCH_LABEL = { weight: 'berat cocok', scan_after: 'scan setelah angkat', scan_before: 'scan sebelum angkat' };
 const STABLE_AFTER_MS = 1700;     // Jendela 10 sampel + STABLE_HOLD_MS.
 const TAG_TIMEOUT_MS = 10000;
 const LOG_INTERVAL_MS = 1000;
@@ -54,6 +58,9 @@ export class DemoFirmware {
     this.lastChangeMs = startMs - STABLE_AFTER_MS;
     this.baselineG = null;
     this.pending = null;            // { uid, referenceG, at }
+    this.items = [];                // Daftar barang firmware: [{ uid, addedG }]
+    this.removalWait = null;        // WAIT_TAG: { dropG, at, candidates: [uid] }
+    this.recentAuto = null;         // Keluar lewat berat cocok: { uid, at }
     this.cart = new Map();          // uid -> berat yang diletakkan (untuk skenario)
     this.looseG = 0;                // Beban tanpa tag (skenario unpaired)
     this.queue = [];                // [{ at, run }]
@@ -111,14 +118,15 @@ export class DemoFirmware {
     return Math.round(RAW_EMPTY + (this.loadG + this.driftG) * FACTOR);
   }
 
-  payload(event, uid = null, delta = null) {
+  payload(event, uid = null, delta = null, match = null) {
     this.seq += 1;
     const w = this.weightValid ? f1(this.weightG) : 'null';
     const d = delta !== null && this.weightValid ? f1(delta) : 'null';
     const u = uid ? `"${uid}"` : 'null';
+    const m = match ? `"${match}"` : 'null';
     this.line('[TX-SIMULASI] Data sudah ditransfer ke ESP utama (SIMULASI; hanya Serial Monitor).');
     this.line(`{"device_id":"${DEVICE_ID}","seq":${this.seq},"uptime_ms":${this.uptime},` +
-      `"event":"${event}","uid":${u},"weight_g":${w},"delta_g":${d},` +
+      `"event":"${event}","uid":${u},"weight_g":${w},"delta_g":${d},"match":${m},` +
       `"stable":${this.stable},"calibrated":${this.calibrated},"tared":${this.tared},` +
       '"hx711_online":true,"simulated":true,"delivered":false,"transport":"serial_placeholder"}');
   }
@@ -130,8 +138,26 @@ export class DemoFirmware {
 
   // ---- Aksi fisik (dipakai skenario otomatis dan tombol demo) ----
 
+  // Mengembalikan true bila scan memulai penantian berat (RFID_SCAN).
   scan(uid) {
     this.line(`\n*** [RFID TERBACA] UID=${uid} ***`);
+    if (this.removalWait) {
+      // WAIT_TAG: scan kandidat mengeluarkan barang; UID lain menutup penurunan lalu diproses biasa.
+      if (this.removalWait.candidates.includes(uid)) {
+        const { dropG } = this.removalWait;
+        this.removalWait = null;
+        this.itemRemoved(uid, dropG, 'scan_after');
+        return false;
+      }
+      this.line(`[RFID] UID=${uid} tidak cocok dengan berat yang turun; penurunan dicatat tanpa pasangan.`);
+      this.closeRemovalWait();
+    }
+    if (!this.pending && this.recentAuto && this.now - this.recentAuto.at < TAG_TIMEOUT_MS &&
+        this.recentAuto.uid === uid) {
+      this.recentAuto = null;
+      this.line(`[RFID] UID=${uid} sudah keluar (berat cocok); scan dianggap konfirmasi.`);
+      return false;
+    }
     if (this.pending) {
       this.payload('RFID_BUSY', uid);
       this.line('[RFID] Selesaikan scan sebelumnya; tag baru tidak menggantinya.');
@@ -146,6 +172,69 @@ export class DemoFirmware {
     this.payload('RFID_SCAN', uid);
     this.line('[RFID] Masukkan/keluarkan barang dalam 10 detik; satu barang saja.');
     return true;
+  }
+
+  // ---- Daftar barang firmware (cartAdd/cartRemove/cartClear di src/main.cpp) ----
+
+  listAdd(uid, addedG) {
+    const existing = this.items.find((i) => i.uid === uid);
+    if (existing) {
+      existing.addedG = addedG;
+      this.line(`[KERANJANG] UID=${uid} sudah ada di daftar; berat diperbarui.`);
+    } else if (this.items.length >= CART_MAX) {
+      this.line(`[KERANJANG] Daftar penuh (${CART_MAX} barang); UID=${uid} tidak disimpan, ` +
+        'keluarnya tanpa scan tidak dapat dicocokkan.');
+    } else {
+      this.items.push({ uid, addedG });
+    }
+  }
+
+  listRemove(uid) {
+    const i = this.items.findIndex((x) => x.uid === uid);
+    if (i >= 0) this.items.splice(i, 1);
+    else this.line(`[KERANJANG] UID=${uid} tidak ada di daftar barang.`);
+  }
+
+  listClear(reason) {
+    if (this.items.length === 0) return;
+    this.line(`[KERANJANG] ${reason}; daftar barang dikosongkan (${this.items.length} barang).`);
+    this.items = [];
+  }
+
+  printList() {
+    const list = this.items.map((i) => `${i.uid} ${f1(i.addedG)} g`).join(', ');
+    this.line(`[KERANJANG] ${this.items.length} barang${list ? `: ${list}` : ''}`);
+  }
+
+  itemRemoved(uid, deltaG, match) {
+    this.line(`\n*** [ITEM_REMOVED] UID=${uid} | berkurang=${(-deltaG / 1000).toFixed(3)} kg | ` +
+      `${MATCH_LABEL[match]} | total=${(this.cleanWeightG / 1000).toFixed(3)} kg ***`);
+    this.payload('ITEM_REMOVED', uid, deltaG, match);
+    this.listRemove(uid);
+  }
+
+  closeRemovalWait() {
+    const { dropG } = this.removalWait;
+    this.removalWait = null;
+    this.payload('WEIGHT_CHANGED_UNPAIRED', null, dropG);
+  }
+
+  // Berat turun tanpa scan: satu kandidat keluar otomatis, beberapa minta scan, nol unpaired.
+  handleDrop(deltaG) {
+    const candidates = this.items.filter((i) => Math.abs(-deltaG - i.addedG) <= MATCH_TOLERANCE_G);
+    if (candidates.length === 1) {
+      const { uid } = candidates[0];
+      this.itemRemoved(uid, deltaG, 'weight');
+      this.recentAuto = { uid, at: this.now };
+    } else if (candidates.length >= 2) {
+      this.removalWait = { dropG: deltaG, at: this.now, candidates: candidates.map((i) => i.uid) };
+      this.payload('REMOVAL_SCAN_NEEDED', null, deltaG);
+      this.line(`[RFID] Berat turun ${f1(-deltaG)} g; cocok dengan ${candidates.length} barang:` +
+        `${candidates.map((i) => ` ${i.uid} (${f1(i.addedG)} g)`).join('')}. ` +
+        'Scan barang yang barusan diangkat dalam 10 detik.');
+    } else {
+      this.payload('WEIGHT_CHANGED_UNPAIRED', null, deltaG);
+    }
   }
 
   later(delayMs, run) {
@@ -174,15 +263,25 @@ export class DemoFirmware {
     return product.uid;
   }
 
-  scenarioRemove(uid = [...this.cart.keys()][Math.floor(this.rng() * this.cart.size)]) {
+  // Alur normal: angkat tanpa scan. Bila firmware meminta scan (berat cocok dengan beberapa
+  // barang), barang yang masih di tangan ditempel ke reader. scanFirst meniru alur lama.
+  scenarioRemove(uid = [...this.cart.keys()][Math.floor(this.rng() * this.cart.size)], { scanFirst = false } = {}) {
     if (this.referenceG > 0) return this.liftReference();
     if (!uid || !this.cart.has(uid)) return null;
-    if (this.scan(uid)) {
-      this.later(1200, () => {
-        this.changeLoad(-this.cart.get(uid));
-        this.cart.delete(uid);
-      });
+    if (scanFirst) {
+      if (this.scan(uid)) {
+        this.later(1200, () => {
+          this.changeLoad(-this.cart.get(uid));
+          this.cart.delete(uid);
+        });
+      }
+      return uid;
     }
+    this.changeLoad(-this.cart.get(uid));
+    this.cart.delete(uid);
+    this.later(STABLE_AFTER_MS + 800, () => {
+      if (this.removalWait?.candidates.includes(uid)) this.scan(uid);
+    });
     return uid;
   }
 
@@ -191,7 +290,8 @@ export class DemoFirmware {
       this.changeLoad(-this.looseG);
       this.looseG = 0;
     } else {
-      this.looseG = 60 + Math.round(this.rng() * 150);
+      // Di bawah berat produk demo (>= 77 g) agar tidak pernah dianggap barang dengan berat cocok.
+      this.looseG = 30 + Math.round(this.rng() * 30);
       this.changeLoad(this.looseG);
     }
   }
@@ -204,7 +304,9 @@ export class DemoFirmware {
 
   autoStep() {
     const r = this.rng();
-    if (this.cart.size > 0 && (r < 0.25 || this.cart.size >= 10)) this.scenarioRemove();
+    if (this.cart.size > 0 && (r < 0.25 || this.cart.size >= 10)) {
+      this.scenarioRemove(undefined, { scanFirst: this.rng() < 0.15 });
+    }
     else if (r < 0.32) this.scenarioUnpaired();
     else if (r < 0.38) this.scenarioTimeout();
     else this.scenarioAdd();
@@ -215,6 +317,9 @@ export class DemoFirmware {
     this.seq = 0;
     this.tared = false;
     this.pending = null;
+    this.items = [];
+    this.removalWait = null;
+    this.recentAuto = null;
     this.baselineG = null;
     this.cal = null;
     this.boot();
@@ -240,6 +345,7 @@ export class DemoFirmware {
     const isOldCal = cmd.startsWith('CAL ');
     if (cmd === 'S' || cmd === 'STATUS' || cmd === 'GET_STATUS') {
       this.payload('STATUS');
+      this.printList();
     } else if (cmd === 'PING') {
       this.payload('PONG');
     } else if ((cmd === 'H' || cmd === 'HELP') && !fromServer) {
@@ -247,6 +353,8 @@ export class DemoFirmware {
       this.line('Alias: HELP, STATUS, TARE, RFID; CAL <gram> = kalibrasi cara lama (T dulu saat kosong).');
       this.line('RX simulasi ESP utama: RX PING | RX S | RX T');
       this.line('Kalibrasi C: kosongkan platform, tunggu tik; taruh beban acuan, tunggu 2 tik; ketik massanya dalam gram.');
+      this.line('Barang masuk: scan lalu taruh. Barang keluar: angkat saja; bila berbunyi 2 bip ' +
+        '(berat cocok dengan beberapa barang), scan barang yang diangkat.');
       this.line('[DEMO] Tambahan simulator: DEMO_REBOOT. Tombol tambah barang saat langkah 2 = beban acuan 500 g.');
     } else if ((cmd === 'R' || cmd === 'RFID') && !fromServer) {
       this.line('[RFID] Chip klon RC522 (VersionReg=0xB2); tes tulis-baca SPI OK; antena ON; gain 33 dB.');
@@ -273,7 +381,7 @@ export class DemoFirmware {
   }
 
   tare() {
-    if (this.pending || this.now - this.lastChangeMs < STABLE_AFTER_MS) {
+    if (this.pending || this.removalWait || this.now - this.lastChangeMs < STABLE_AFTER_MS) {
       this.line('\n*** [TARE DITOLAK] Tunggu sampel penuh, berat diam, dan scan selesai. ***');
       return;
     }
@@ -281,6 +389,7 @@ export class DemoFirmware {
     this.zeroG = 0;
     this.tared = true;
     this.calLoadOnPlatform = false;
+    this.listClear('TARE');
     this.baselineG = null;
     this.lastChangeMs = this.now;
     this.line(`\n*** [TARE OK] Offset=${this.rawCounts} counts. Tunggu pembacaan stabil lagi. ***`);
@@ -290,7 +399,7 @@ export class DemoFirmware {
   // Kalibrasi cara lama: CAL <gram> setelah TARE.
   calibrateKnownMass(text) {
     const g = text.trim() === '' ? NaN : Number(text);
-    if (!Number.isFinite(g) || g <= 0 || !this.tared || this.pending) {
+    if (!Number.isFinite(g) || g <= 0 || !this.tared || this.pending || this.removalWait) {
       this.line('\n*** [CAL DITOLAK] Ketik C untuk kalibrasi terpandu, atau T saat platform kosong, ' +
         'taruh beban, tunggu diam, lalu CAL <gram>. ***');
       return;
@@ -310,7 +419,7 @@ export class DemoFirmware {
   // ---- Wizard kalibrasi C (spec 2026-12-11) ----
 
   startCal() {
-    if (this.pending) {
+    if (this.pending || this.removalWait) {
       this.line('\n*** [CAL DITOLAK] Tunggu sampel penuh, HX711 terbaca, dan scan selesai. ***');
       return false;
     }
@@ -345,6 +454,7 @@ export class DemoFirmware {
       c.at = this.now;
       this.line(`\n*** [CAL] Langkah 2/3: nol=${c.zeroRaw} counts. Taruh beban acuan, lepas tangan, tunggu diam. ***`);
       this.payload('CAL_ZERO_OK');
+      this.listClear('Nol wizard kalibrasi');
     } else if (c.step === 2 && Math.abs(this.rawCounts - c.zeroRaw) >= CAL_LOAD_MIN_COUNTS && this.calHeld()) {
       c.loadRaw = this.rawCounts;
       c.step = 3;
@@ -425,7 +535,8 @@ export class DemoFirmware {
     this.serviceCal();
     this.serviceEvents();
 
-    if (this.auto && now >= this.nextActionMs && !this.pending && !this.cal && this.queue.length === 0) {
+    if (this.auto && now >= this.nextActionMs && !this.pending && !this.removalWait && !this.cal &&
+        this.queue.length === 0) {
       this.autoStep();
       this.nextActionMs = now + 4500 + this.rng() * 3500;
     }
@@ -450,6 +561,10 @@ export class DemoFirmware {
       this.pending = null;
       this.line('[RFID] Waktu habis; tidak ada perubahan berat stabil yang cocok.');
     }
+    if (this.removalWait && this.now - this.removalWait.at >= TAG_TIMEOUT_MS) {
+      this.line('[RFID] Waktu habis; barang yang diangkat tidak discan.');
+      this.closeRemovalWait();
+    }
     if (!this.stable) return;
     // Tanpa noise agar event demo tidak bergantung pada acak.
     const w = this.cleanWeightG;
@@ -466,9 +581,10 @@ export class DemoFirmware {
     const reference = this.pending ? this.pending.referenceG : this.baselineG;
     const delta = w - reference;
     if (Math.abs(delta) < THRESHOLD_G) {
-      if (!this.pending) {
+      if (!this.pending && !this.removalWait) {
         this.baselineG = w;   // Versi sederhana trackDrift().
         if (this.driftGPerMin !== 0) this.autoZero(w);
+        if (this.items.length && Math.abs(w) < THRESHOLD_G) this.listClear('Platform kosong');
       }
       return;
     }
@@ -479,11 +595,16 @@ export class DemoFirmware {
       if (delta > 0) {
         this.line(`\n*** [ITEM_ADDED] UID=${uid} | bertambah=${(delta / 1000).toFixed(3)} kg | ` +
           `total=${(w / 1000).toFixed(3)} kg ***`);
+        this.payload('ITEM_ADDED', uid, delta, 'scan_before');
+        this.listAdd(uid, delta);
+      } else {
+        this.itemRemoved(uid, delta, 'scan_before');
       }
-      this.payload(delta > 0 ? 'ITEM_ADDED' : 'ITEM_REMOVED', uid, delta);
       this.pending = null;
     } else {
-      this.payload('WEIGHT_CHANGED_UNPAIRED', null, delta);
+      if (this.removalWait) this.closeRemovalWait();   // Perubahan baru menutup penurunan sebelumnya.
+      if (delta < 0) this.handleDrop(delta);
+      else this.payload('WEIGHT_CHANGED_UNPAIRED', null, delta);
     }
     this.noiseG = savedNoise;
     this.baselineG = w;

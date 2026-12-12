@@ -96,22 +96,22 @@ Setiap fase kode diawali skeleton dan TODO yang disetujui pemilik.
 
 ### Tugas 10: Aturan baru di simulator
 **Kriteria:**
-- [ ] `DemoFirmware` menyimpan daftar barang dan meniru spec bagian 4.2: berat cocok, `REMOVAL_SCAN_NEEDED`, `scan_after`, konfirmasi, dan field `match`.
-- [ ] Skenario otomatis mengeluarkan barang tanpa scan; pada kasus ambigu menyimulasikan scan susulan.
-- [ ] Tes skenario simulator baru lulus sebelum hash determinisme direkam ulang; alasan perubahan hash dicatat di komentar tes dan pesan commit.
+- [x] `DemoFirmware` menyimpan daftar barang dan meniru spec bagian 4.2: berat cocok, `REMOVAL_SCAN_NEEDED`, `scan_after`, konfirmasi, dan field `match`.
+- [x] Skenario otomatis mengeluarkan barang tanpa scan; pada kasus ambigu menyimulasikan scan susulan.
+- [x] Tes skenario simulator baru lulus sebelum hash determinisme direkam ulang; alasan perubahan hash dicatat di komentar tes dan pesan commit.
 **Verifikasi:** `demo.test.mjs`. **Ketergantungan:** 7. **Ukuran:** M
 **File:** `web/js/sources/demo.js`, `web/test/demo.test.mjs`
 
 ### Tugas 11: Flow Node-RED dan pemeriksaan Playwright
 **Kriteria:**
-- [ ] `build-flow.mjs` menampilkan `REMOVAL_SCAN_NEEDED` di log dashboard dan mengeluarkan barang pada `ITEM_REMOVED` apa pun nilai `match`; `smart-market-sensor.json` dibangun ulang.
-- [ ] Playwright mode demo: barang keluar otomatis, banner minta scan muncul lalu selesai, tab Katalog tanpa produk contoh, tanpa error console.
+- [x] `build-flow.mjs` menampilkan `REMOVAL_SCAN_NEEDED` di log dashboard dan mengeluarkan barang pada `ITEM_REMOVED` apa pun nilai `match`; `smart-market-sensor.json` dibangun ulang.
+- [x] Playwright mode demo: barang keluar otomatis, banner minta scan muncul lalu selesai, tab Katalog tanpa produk contoh, tanpa error console.
 **Verifikasi:** `nodered.test.mjs`; skrip Playwright di scratchpad. **Ketergantungan:** 3, 8, 10. **Ukuran:** S
 **File:** `web/nodered/build-flow.mjs`, `web/nodered/smart-market-sensor.json`, `web/test/nodered.test.mjs`
 
 ### Titik cek D
-- [ ] `npm test` lulus; Playwright lulus.
-- [ ] Commit: "feat(web): simulator dan Node-RED mengikuti aturan keluar baru".
+- [x] `npm test` lulus; Playwright lulus.
+- [x] Commit: "feat(web): simulator dan Node-RED mengikuti aturan keluar baru".
 
 ## Fase 5: Dokumen
 

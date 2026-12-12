@@ -17,7 +17,7 @@ function mulberry32(seed) {
 
 const products = DEMO_PRODUCTS;
 
-function pipeline({ seed = 1, auto = true } = {}) {
+function pipeline({ seed = 1, auto = true, list = products, rng = mulberry32(seed) } = {}) {
   const splitter = new LineSplitter();
   const store = new TrolleyStore();
   const kinds = {};
@@ -27,7 +27,7 @@ function pipeline({ seed = 1, auto = true } = {}) {
   const order = [];   // Urutan event payload.
   const lines = [];
   const fw = new DemoFirmware({
-    products, rng: mulberry32(seed), auto, startMs: 0,
+    products: list, rng, auto, startMs: 0,
     emit: (text) => {
       for (const line of splitter.push(text)) {
         lines.push(line);
@@ -56,9 +56,16 @@ for (const seed of [1, 2, 3, 42]) {
   test(`demo seed ${seed}: 20 menit, keranjang web = keranjang simulator`, () => {
     const p = pipeline({ seed });
     p.run(20 * 60 * 1000);
+    // Skenario terakhir diberi 15 detik untuk selesai: simulator mengubah fw.cart sebelum
+    // event berat muncul (sama dengan tes Node-RED).
+    p.fw.auto = false;
+    p.run(20 * 60 * 1000 + 15000);
     assert.deepEqual(p.invalid, []);
     assert.ok(p.events.ITEM_ADDED > 10, 'ada barang masuk');
     assert.ok(p.events.ITEM_REMOVED > 3, 'ada barang keluar');
+    // Barang keluar terutama tanpa scan (berat cocok), seperti alur normal di alat.
+    const removed = p.lines.filter((l) => l.includes('"event":"ITEM_REMOVED"'));
+    assert.ok(removed.filter((l) => l.includes('"match":"weight"')).length > removed.length / 2, 'keluar berat cocok');
     assert.ok(p.events.TELEMETRY >= 239);
     assert.ok(p.kinds.sensor >= 1199);
     const t = p.store.get('TROLLEY_SENSOR_01');
@@ -188,10 +195,13 @@ test('demo: scan saat belum stabil, busy, timeout, unpaired', () => {
 });
 
 // Keluaran 5 menit dengan produk tetap (bukan DEMO_PRODUCTS, supaya edit daftar demo tidak
-// mengubah hash). Hash dicatat 26 November 2026 sesudah opsi drift ditambahkan; pada hari
-// yang sama hash berbasis catalog.json terbukti sama sebelum dan sesudah perubahan itu.
+// mengubah hash). Hash direkam ulang 12 Desember 2026 karena simulator meniru aturan keluar
+// baru (berat cocok, WAIT_TAG, field match, beban lepas 30–60 g); tes skenario simulator di
+// bawah lulus lebih dulu. Hash lama (26 November 2026): b29a9659…504269f9.
+// Isi keluaran baru: 18 ITEM_ADDED, 11 ITEM_REMOVED berat cocok, 2 ITEM_REMOVED scan dulu,
+// 5 WEIGHT_CHANGED_UNPAIRED, 4 TAG_TIMEOUT.
 const FIXED_PRODUCTS = [{ uid: 'AA000001', weight_g: 250 }, { uid: 'AA000002', weight_g: 174 }, { uid: 'AA000003', weight_g: 600 }];
-const GOLDEN_SHA256 = 'b29a9659121bc84f3a1c24932c314b8ca4409d194b2ba3123e34cc85504269f9';
+const GOLDEN_SHA256 = '0f424b62ca8dc779af311f234936c64c09c6f934c68485f5d04bac4f079077ec';
 
 function demoOutput(extra = {}) {
   let out = '';
@@ -204,7 +214,7 @@ function demoOutput(extra = {}) {
 }
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
-test('demo: tanpa drift, keluaran sama dengan simulator sebelum opsi drift', () => {
+test('demo: tanpa drift, keluaran deterministik dan sama dengan driftGPerMin 0', () => {
   assert.equal(sha256(demoOutput()), GOLDEN_SHA256);
   assert.equal(sha256(demoOutput({ driftGPerMin: 0 })), GOLDEN_SHA256);
 });
@@ -241,4 +251,100 @@ test('demo: reboot terdeteksi oleh store', () => {
   assert.equal(t.items.size, 1);
   assert.equal(t.status.tared, false);
   assert.equal(t.status.weightG, null);
+});
+
+// rng tetap 0,5: berat barang = weight_g persis dan tanpa noise.
+const exact = (list) => pipeline({ auto: false, list, rng: () => 0.5 });
+const payloadsOf = (p, event) => p.lines.filter((l) => l.includes(`"event":"${event}"`)).map((l) => JSON.parse(l));
+
+test('demo: barang keluar tanpa scan dengan berat cocok, lalu scan konfirmasi', () => {
+  const A = { uid: 'AA000001', weight_g: 100 };
+  const B = { uid: 'AA000002', weight_g: 300 };
+  const p = exact([A, B]);
+  p.run(4000);
+  p.fw.scenarioAdd(A);
+  p.run(9000);
+  p.fw.scenarioAdd(B);
+  p.run(14000);
+  assert.deepEqual(p.fw.items.map((i) => i.uid), ['AA000001', 'AA000002']);
+  p.fw.scenarioRemove('AA000001');
+  p.run(18000);
+  const [removed] = payloadsOf(p, 'ITEM_REMOVED');
+  assert.deepEqual([removed.uid, removed.delta_g, removed.match], ['AA000001', -100, 'weight']);
+  assert.ok(p.lines.some((l) => l.includes('| berat cocok |')));
+  const t = p.store.get('TROLLEY_SENSOR_01');
+  assert.deepEqual([...t.items.keys()], ['AA000002']);
+  const scans = p.events.RFID_SCAN;
+  p.fw.scan('AA000001');
+  p.run(30000);
+  assert.equal(p.events.RFID_SCAN, scans, 'scan konfirmasi tidak mengirim RFID_SCAN');
+  assert.equal(p.events.TAG_TIMEOUT, undefined);
+  assert.ok(p.lines.some((l) => l.includes('scan dianggap konfirmasi')));
+  assert.equal(payloadsOf(p, 'ITEM_ADDED')[0].match, 'scan_before');
+  assert.ok(payloadsOf(p, 'TELEMETRY').every((x) => x.match === null));
+});
+
+test('demo: berat cocok dengan dua barang meminta scan; scan susulan mengeluarkan barang', () => {
+  const A = { uid: 'AA000001', weight_g: 85 };
+  const B = { uid: 'AA000002', weight_g: 90 };
+  const p = exact([A, B]);
+  p.run(4000);
+  p.fw.scenarioAdd(A);
+  p.run(9000);
+  p.fw.scenarioAdd(B);
+  p.run(14000);
+  p.fw.scenarioRemove('AA000001');
+  p.run(16000);
+  assert.equal(p.events.REMOVAL_SCAN_NEEDED, 1);
+  const t = p.store.get('TROLLEY_SENSOR_01');
+  assert.equal(t.pending.mode, 'scan-out');
+  assert.deepEqual(t.pending.candidates, ['AA000001', 'AA000002']);
+  assert.ok(p.lines.some((l) => l.includes('cocok dengan 2 barang: AA000001 (85.0 g) AA000002 (90.0 g)')));
+  p.run(20000);   // Skenario menempelkan barang yang diangkat ke reader.
+  const [removed] = payloadsOf(p, 'ITEM_REMOVED');
+  assert.deepEqual([removed.uid, removed.delta_g, removed.match], ['AA000001', -85, 'scan_after']);
+  assert.equal(t.pending, null);
+  assert.deepEqual([...t.items.keys()], ['AA000002']);
+  assert.equal(p.events.WEIGHT_CHANGED_UNPAIRED, undefined);
+});
+
+test('demo: WAIT_TAG habis, UID lain, perintah S, dan TARE mengosongkan daftar', () => {
+  const A = { uid: 'AA000001', weight_g: 85 };
+  const B = { uid: 'AA000002', weight_g: 90 };
+  const p = exact([A, B]);
+  p.run(4000);
+  p.fw.scenarioAdd(A);
+  p.run(9000);
+  p.fw.scenarioAdd(B);
+  p.run(14000);
+  p.fw.command('S');
+  assert.ok(p.lines.some((l) => l === '[KERANJANG] 2 barang: AA000001 85.0 g, AA000002 90.0 g'));
+  // Barang diangkat tanpa skenario (tidak ada scan susulan): 10 detik lalu unpaired.
+  p.fw.changeLoad(-85);
+  p.fw.cart.delete('AA000001');
+  p.run(17000);
+  assert.ok(p.fw.removalWait);
+  p.fw.command('T');
+  assert.equal(p.events.TARE_OK, undefined, 'TARE ditolak selama WAIT_TAG');
+  p.run(28000);
+  assert.equal(p.events.WEIGHT_CHANGED_UNPAIRED, 1);
+  assert.equal(p.fw.removalWait, null);
+  // UID lain saat WAIT_TAG: penurunan unpaired, lalu scan menunggu barang masuk.
+  p.fw.changeLoad(-90);
+  p.fw.cart.delete('AA000002');
+  p.fw.listAdd('AA000003', 90);
+  p.run(31000);
+  assert.ok(p.fw.removalWait);
+  p.fw.scan('BB000001');
+  assert.equal(p.events.WEIGHT_CHANGED_UNPAIRED, 2);
+  assert.equal(p.fw.pending.uid, 'BB000001');
+  p.run(45000);
+  // Platform kosong: sisa daftar (dua barang yang keluar tanpa pasangan + AA000003) dikosongkan.
+  assert.equal(p.fw.items.length, 0);
+  assert.ok(p.lines.some((l) => l === '[KERANJANG] Platform kosong; daftar barang dikosongkan (3 barang).'));
+  p.fw.listAdd('CC000001', 50);
+  p.fw.command('T');
+  assert.equal(p.events.TARE_OK, 1);
+  assert.equal(p.fw.items.length, 0);
+  assert.ok(p.lines.some((l) => l === '[KERANJANG] TARE; daftar barang dikosongkan (1 barang).'));
 });

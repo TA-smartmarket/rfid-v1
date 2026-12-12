@@ -359,7 +359,8 @@ function trolleyViewModel(t, now) {
     totalPrice: priced.reduce((a, i) => a + i.price, 0),
     unknownPriceCount: items.length - priced.length,
     itemsWeightG: t.itemsWeightG,
-    discrepancyG: t.hasDiscrepancy ? t.discrepancyG : null,
+    // Selama firmware meminta scan barang keluar, selisih itu wajar dan sementara.
+    discrepancyG: t.hasDiscrepancy && t.pending?.mode !== 'scan-out' ? t.discrepancyG : null,
     trolleys: [...store.trolleys.keys()],
     items,
   };

@@ -17,7 +17,9 @@ const TZ = 'Asia/Jakarta';
 const jam = (ms) => new Date(ms).toLocaleTimeString('id-ID', { timeZone: TZ, hour12: false });
 const kg = (g) => (typeof g === 'number' ? (g / 1000).toFixed(3) + ' kg' : '—');
 const QUIET = ['TELEMETRY', 'STATUS', 'PONG'];
-const RESULT = ['ITEM_ADDED', 'ITEM_REMOVED', 'TAG_TIMEOUT', 'RFID_SCAN_UNVERIFIED'];
+const RESULT = ['ITEM_ADDED', 'ITEM_REMOVED', 'TAG_TIMEOUT', 'RFID_SCAN_UNVERIFIED', 'REMOVAL_SCAN_NEEDED'];
+// Cara firmware memasangkan barang keluar (field match).
+const MATCH = { weight: 'berat cocok', scan_after: 'scan setelah angkat', scan_before: 'scan sebelum angkat' };
 
 const st = flow.get('state') || { log: [], cart: [], sensor: null, status: null, rfid: null, source: null };
 const chart = [];
@@ -35,9 +37,10 @@ st.source = source;
 
 function addLog(ts, event, p) {
     const uid = p && p.uid;
+    const how = p && p.event === 'ITEM_REMOVED' && MATCH[p.match];
     st.log.unshift({
         Jam: jam(ts),
-        Event: event,
+        Event: how ? event + ' · ' + how : event,
         UID: uid || '—',
         Delta: p ? kg(p.delta_g) : '—',
         Total: p ? kg(p.weight_g) : '—',

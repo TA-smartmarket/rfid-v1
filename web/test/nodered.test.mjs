@@ -296,3 +296,30 @@ test('flow: watchdog membedakan data baru dan data basi', () => {
   context.lastSeen = Date.now() - 60_000;
   assert.match(tick({}).payload, /^TIDAK ADA DATA sejak \d{2}\.\d{2}\.\d{2}$/);
 });
+
+test('flow: keluar berat cocok dan minta scan tampil di log; troli berkurang', () => {
+  const context = {};
+  const process = nodeRedFunction('Olah data sensor', context);
+  const pay = (seq, fields) => toNoderedItem(JSON.stringify({
+    device_id: 'TROLLEY_SENSOR_01', seq, uptime_ms: 1000 * seq, uid: null, weight_g: 0, delta_g: null, match: null,
+    stable: true, calibrated: true, tared: true, hx711_online: true, simulated: true, delivered: false,
+    transport: 'serial_placeholder', ...fields,
+  }), seq);
+  process({ payload: { source: 'serial:COM5', items: [
+    pay(1, { event: 'ITEM_ADDED', uid: '10111213', weight_g: 85, delta_g: 85, match: 'scan_before' }),
+    pay(2, { event: 'ITEM_ADDED', uid: '20212223', weight_g: 180, delta_g: 95, match: 'scan_before' }),
+  ] } });
+  const ask = outputsByLabel('Olah data sensor', process({ payload: { source: 'serial:COM5', items: [
+    pay(3, { event: 'REMOVAL_SCAN_NEEDED', weight_g: 95, delta_g: -85 }),
+  ] } }));
+  assert.equal(ask.log.payload[0].Event, 'REMOVAL_SCAN_NEEDED');
+  assert.match(ask.rfid.payload, /^REMOVAL_SCAN_NEEDED · /);
+  const out = outputsByLabel('Olah data sensor', process({ payload: { source: 'serial:COM5', items: [
+    pay(4, { event: 'ITEM_REMOVED', uid: '10111213', weight_g: 95, delta_g: -85, match: 'scan_after' }),
+    pay(5, { event: 'ITEM_REMOVED', uid: '20212223', weight_g: 0, delta_g: -95, match: 'weight' }),
+  ] } }));
+  assert.deepEqual(out.log.payload.slice(0, 2).map((r) => r.Event),
+    ['ITEM_REMOVED · berat cocok', 'ITEM_REMOVED · scan setelah angkat']);
+  assert.deepEqual(out.troli.payload, []);
+  assert.equal(out.total.payload, '0 barang · 0.000 kg');
+});
