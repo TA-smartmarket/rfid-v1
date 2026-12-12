@@ -117,21 +117,21 @@ Setiap fase kode diawali skeleton dan TODO yang disetujui pemilik.
 
 ### Tugas 12: Dokumen firmware dan aturan kontrak
 **Kriteria:**
-- [ ] `docs/firmware.md`: bagian 1 (baris katalog), 3.2 (aturan, diagram, kalimat lama diganti), 4 (payload, `match`, event baru), 5 (`MATCH_TOLERANCE_G`, `CART_MAX`).
-- [ ] `docs/panduan-hardware.md` bagian 2.4 (pola baru) dan keluaran `S`; `.claude/rules/kontrak-firmware-web.md` (daftar barang di firmware, event baru, `match`).
-- [ ] `CLAUDE.md`: kalimat aturan inti ditambah alur keluar; alamat Node-RED baru.
+- [x] `docs/firmware.md`: bagian 1 (baris katalog), 3.2 (aturan, diagram, kalimat lama diganti), 4 (payload, `match`, event baru), 5 (`MATCH_TOLERANCE_G`, `CART_MAX`).
+- [x] `docs/panduan-hardware.md` bagian 2.4 (pola baru) dan keluaran `S`; `.claude/rules/kontrak-firmware-web.md` (daftar barang di firmware, event baru, `match`).
+- [x] `CLAUDE.md`: kalimat aturan inti ditambah alur keluar; alamat Node-RED baru.
 **Verifikasi:** baca ulang terhadap spec; tidak ada data pribadi. **Ketergantungan:** 6. **Ukuran:** M
 **File:** `docs/firmware.md`, `docs/panduan-hardware.md`, `.claude/rules/kontrak-firmware-web.md`, `CLAUDE.md`
 
 ### Tugas 13: Dokumen web, status, dan riwayat
 **Kriteria:**
-- [ ] `web/README.md`: katalog lokal, simulator `DEMO_PRODUCTS`, alamat Node-RED baru, kartu label (diisi setelah fase 6 bila perlu).
-- [ ] `docs/status-dan-uji.md` (tabel: lulus tes host-mock/Playwright, belum diuji di hardware), `docs/CHANGELOG.md`, `test/host/README.md` (jumlah dan daftar skenario), `tasks/README.md`, baris status spec.
+- [x] `web/README.md`: katalog lokal, simulator `DEMO_PRODUCTS`, alamat Node-RED baru, kartu label (diisi setelah fase 6 bila perlu).
+- [x] `docs/status-dan-uji.md` (tabel: lulus tes host-mock/Playwright, belum diuji di hardware), `docs/CHANGELOG.md`, `test/host/README.md` (jumlah dan daftar skenario), `tasks/README.md`, baris status spec.
 **Verifikasi:** semua tes lulus. **Ketergantungan:** 11. **Ukuran:** M
 **File:** `web/README.md`, `docs/status-dan-uji.md`, `docs/CHANGELOG.md`, `test/host/README.md`, `tasks/README.md`
 
 ### Titik cek E
-- [ ] Commit: "docs: aturan keluar berat cocok, katalog lokal, alamat Node-RED".
+- [x] Commit: "docs: aturan keluar berat cocok, katalog lokal, alamat Node-RED".
 
 ## Fase 6: Kartu label
 

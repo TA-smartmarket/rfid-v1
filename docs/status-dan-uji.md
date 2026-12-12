@@ -13,20 +13,22 @@ Tingkat verifikasi:
 
 ## 1. Status terkini
 
-Diperbarui 11 Desember 2026.
+Diperbarui 12 Desember 2026.
 
 | Komponen | Status | Tanggal | Bukti dan catatan |
 | --- | --- | --- | --- |
-| Build firmware `esp32doit-devkit-v1` | Build berhasil | 11 Des 2026 | `pio run`: RAM 6,7%, flash 23,9% (setelah wizard kalibrasi) |
-| Tes host firmware | Lulus tes host | 11 Des 2026 | `python test/host/run.py`: 28 skenario lulus |
-| Unit test web | Lulus unit test | 11 Des 2026 | `cd web && npm test`: 207 tes lulus, termasuk tes flow Node-RED, wizard di simulator, dan log disk |
+| Build firmware `esp32doit-devkit-v1` | Build berhasil | 12 Des 2026 | `pio run`: RAM 7,0%, flash 24,1% (setelah daftar barang dan `WAIT_TAG`) |
+| Tes host firmware | Lulus tes host | 12 Des 2026 | `python test/host/run.py`: 39 skenario lulus, termasuk 11 skenario barang keluar |
+| Unit test web | Lulus unit test | 12 Des 2026 | `cd web && npm test`: 224 tes lulus, termasuk flow Node-RED, simulator dengan aturan keluar baru, dan kartu label |
+| Barang masuk: scan lalu taruh (pin HX711 GPIO32/33) | Diuji di hardware | 12 Des 2026 | Sesi `ens2` (jurnal 3.3 no. 1): tiga `ITEM_ADDED` (+85,4 g, +135,0 g, +373,0 g) dengan UID yang benar |
+| Barang keluar dengan berat cocok, `REMOVAL_SCAN_NEEDED`/`WAIT_TAG`, scan konfirmasi, field `match` | Lulus tes host dan Playwright (mode demo); belum diuji di hardware | 12 Des 2026 | Spec `docs/superpowers/specs/2026-12-12-keluar-otomatis-berat-cocok-design.md`. Firmware sebelum perubahan ini menghasilkan `WEIGHT_CHANGED_UNPAIRED` untuk barang yang keluar tanpa scan (jurnal 3.3 no. 2). Toleransi 10 g belum diuji dengan barang berat; jalankan uji bagian 2 baris "Barang keluar" sampai "Barang berat" |
 | RC522: baca UID | Diuji di hardware | 26–27 Okt 2026 | Jurnal 3.1 no. 2, `VersionReg=0xB2`. Pustaka MFRC522 1.4.12 tidak memetakan 0xB2 (FM17522 = 0x88), jadi identitas chip belum diketahui; sebut "modul kompatibel RC522". Jarak baca belum diukur. 11 Des siang: `VersionReg=0xEE` dan tes tulis-baca SPI gagal (jurnal 3.2 no. 8); sore: dilaporkan pemilik normal lagi, log belum diperiksa |
 | RC522: cek SPI berkala, `RFID_OFFLINE`, `RFID_INVALID`, perintah `RFID` | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Skenario RFID di `test/host/` |
 | HX711 + load cell: sampel, TARE, CAL, saturasi | Diuji di hardware dengan pin lama (DOUT GPIO15, SCK GPIO4) | 26–27 Okt 2026 | Jurnal 3.1 |
 | HX711 di DOUT GPIO32, SCK GPIO33 | Dilaporkan pemilik: berfungsi lagi | 11 Des 2026 | Siang: raw tetap 0 dengan `hx711_online: true` (jurnal 3.2 no. 7, log diperiksa Claude). Sore: pemilik melaporkan sensor normal dan wizard berjalan di alat; log belum diperiksa. Penyebab gangguan siang belum dicatat |
 | Filter median-3, kompensasi drift, auto-zero | Lulus tes host; belum diuji di hardware | 27 Okt 2026 | Jalankan uji "Drift kosong" dan "Drift berbeban" (bagian 2) |
 | Deteksi raw HX711 nol atau konstan | Belum diimplementasikan | — | Firmware hanya mendeteksi timeout dan saturasi; raw 0 dengan `hx711_online: true` lolos (jurnal 3.2 no. 1) |
-| Kalibrasi | Perlu diulang | 11 Des 2026 | Faktor terakhir yang tercatat −483,69 counts/g (Oktober, `CAL 174` saat titik nol masih bergeser). Ponsel acuan kini 207 g terukur; kalibrasi ulang memakai wizard `C`. Linearitas 3–5 titik belum diuji |
+| Kalibrasi | Faktor baru tercatat; linearitas belum diuji | 12 Des 2026 | Sesi `ens2` mencatat faktor −300,955292 counts/g; cara dan beban kalibrasinya belum dicatat. Faktor Oktober −483,69 counts/g (`CAL 174`) tidak dipakai lagi. Ponsel acuan 207 g terukur. Linearitas 3–5 titik belum diuji |
 | Load cell | Belum diketahui | — | Model dan kapasitas belum dicatat |
 | LED GPIO27 + buzzer GPIO13 | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Jenis buzzer (aktif/pasif) belum dikonfirmasi; PWM 2 kHz membunyikan keduanya |
 | Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard | Lulus tes host; dilaporkan pemilik berjalan di alat | 11 Des 2026 | Skenario `tare_button`, `cal_button`. Belum ada log sebagai bukti |
@@ -34,8 +36,8 @@ Diperbarui 11 Desember 2026.
 | TX/RX ke ESP32-S3 koordinator (UART) | Belum diimplementasikan | — | Masih placeholder Serial ([`firmware.md`](firmware.md) bagian 6) |
 | Log disk, jurnal Sesi Uji, dan laporan bug (`logs/`) | Lulus Playwright (mode demo); belum dengan ESP32 fisik | 11 Des 2026 | 56/56 pemeriksaan pada dua halaman, 1366 px dan 390 px, dengan `?demo=1&log=1` |
 | Konsol ringkas dan panel wizard web | Lulus Playwright (mode demo) | 11 Des 2026 | 66/66 pemeriksaan pada `index.html` dan `monitor.html`, 1366 px dan 390 px, tanpa error console. Belum dengan ESP32 fisik |
-| Dashboard web `index.html` dan `monitor.html` | Lulus Playwright (mode demo) | 30 Nov 2026 | Data ESP32 asli pernah tampil lewat bridge COM7 dalam mode baca saja (30 Nov). Web Serial langsung ke ESP32 dan perilaku reset CP210x/CH340 belum diuji. Ekspor CSV di Excel (T12) belum dicek |
-| Dashboard Node-RED | Lulus Playwright (bridge demo) | 30 Nov 2026 | Belum dengan ESP32 fisik. Endpoint tanpa autentikasi |
+| Dashboard web `index.html` dan `monitor.html` | Lulus Playwright (mode demo); Web Serial dengan ESP32 dipakai pemilik | 12 Des 2026 | Sesi `ens2` direkam lewat Web Serial dan log disk. Banner minta scan, katalog lokal saja (tanpa `catalog.json`), dan kartu label yang dapat digeser lulus Playwright mode demo; belum dengan ESP32. Ekspor CSV di Excel (T12) belum dicek |
+| Dashboard Node-RED | Lulus unit test (flow); deploy di alamat baru belum | 12 Des 2026 | Node-RED pindah ke `https://103-155-224-184.sslip.io/`. Flow baru (tanpa katalog, dengan `REMOVAL_SCAN_NEEDED`) belum di-deploy; sertifikat HTTPS alamat itu gagal diverifikasi dari laptop pemilik pada 12 Des. Belum dengan ESP32 fisik. Endpoint tanpa autentikasi |
 
 ## 2. Urutan uji di perangkat
 
@@ -45,7 +47,11 @@ Diperbarui 11 Desember 2026.
 | Nol berat | Kosongkan platform, `TARE` | Setelah faktor ada dan jendela stabil, berat mendekati 0 g |
 | Massa diketahui | Taruh beberapa beban yang diketahui | Hasil mendekati massa masing-masing; gunakan selisihnya untuk menilai kalibrasi |
 | Barang masuk | Scan, taruh satu barang, lepas tangan | Satu `ITEM_ADDED` dengan UID dan delta positif |
-| Barang keluar | Scan tanpa mengangkat beban dahulu, lalu angkat | Satu `ITEM_REMOVED` dengan UID dan delta negatif |
+| Barang keluar | Masukkan 3 barang dengan berat berbeda jauh (seperti sesi `ens2`), lalu angkat satu per satu tanpa scan | Tiap barang: satu `ITEM_REMOVED` dengan UID yang benar dan `match: "weight"`, pola 2 bip keluar, tanpa alarm. Catat selisih berat keluar terhadap berat masuk |
+| Barang keluar ambigu | Masukkan dua barang dengan berat berselisih ≤ 20 g, angkat salah satunya, lalu tempelkan ke reader | `REMOVAL_SCAN_NEEDED` dan 2 bip sedang; setelah scan, `ITEM_REMOVED` untuk UID yang discan dengan `match: "scan_after"`. Tanpa scan 10 detik: `WEIGHT_CHANGED_UNPAIRED` |
+| Scan konfirmasi | Setelah barang keluar otomatis, scan tag barang itu dalam 10 detik | Tik singkat; tidak ada `RFID_SCAN` dan tidak ada `TAG_TIMEOUT` |
+| Barang berat | Masukkan barang ≥ 750 g (bila ada), lalu angkat tanpa scan | Catat selisih berat keluar terhadap masuk untuk menilai toleransi 10 g |
+| Scan dulu lalu keluar | Scan tag barang yang masih di troli, lalu angkat | `ITEM_REMOVED` dengan `match: "scan_before"` |
 | Berat tanpa tag | Ubah beban tanpa scan | `WEIGHT_CHANGED_UNPAIRED`, UID `null` |
 | Tag tanpa barang | Scan lalu jangan ubah beban | `TAG_TIMEOUT` setelah 10 detik |
 | Scan kedua | Scan tag lain sebelum perubahan tag pertama selesai | `RFID_BUSY`; UID pertama tetap dipakai |
@@ -107,3 +113,12 @@ Dirangkum dari log bridge 30 November dan pengukuran 10 Desember. Pada 30 Novemb
 | 9 | 11 Des sore | Setelah perbaikan oleh pemilik (rincian belum dicatat) | Pemilik melaporkan HX711 dan RC522 normal, wizard kalibrasi `C` berjalan di alat | Dilaporkan pemilik; log belum diperiksa. Sesi berikutnya direkam lewat log disk (`logs/`) sebagai bukti |
 
 Urutan baris 4 terhadap baris 2–3 belum diketahui.
+
+### 3.3 12 Desember 2026
+
+Data dari log disk dashboard (Web Serial). Folder sesi tidak masuk git; angka penting disalin di sini.
+
+| No | Sesi / log | Kondisi / tindakan | Pengamatan | Kesimpulan dan tindakan |
+| --- | --- | --- | --- | --- |
+| 1 | `logs/sesi/2026-12-12_171716_ens2` (log koneksi `logs/serial/2026-12-12/171129_serial.log`) | Sesi bebas 273 detik. Tiga barang dimasukkan dengan scan lebih dulu | `ITEM_ADDED` `64F140CE` +85,4 g, `D4B83ECE` +135,0 g, `14C03ECE` +373,0 g; total 594,0 g. Faktor tercatat −300,955292 counts/g | Alur masuk berfungsi di alat dengan HX711 di GPIO32/33 |
+| 2 | Sesi yang sama | Ketiga barang diangkat satu per satu tanpa scan | Tiga `WEIGHT_CHANGED_UNPAIRED`: −377,8 g, −136,7 g, −84,6 g (selisih terhadap berat masuk 4,8 g, 1,7 g, dan 0,8 g). Keranjang web harus dihapus manual | Sesuai aturan firmware saat itu. Penyebab: reader berada di luar troli sehingga berat turun sebelum tag dapat discan. Ditangani dengan aturan berat cocok (spec 12 Desember); firmware baru belum diuji di alat |

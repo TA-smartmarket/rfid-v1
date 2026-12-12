@@ -34,7 +34,7 @@ Buka di **Chrome atau Edge desktop**, lalu pilih:
 | **WebSocket** | Data dari bridge (di bawah: serial atau demo → WebSocket, banyak layar, replay riwayat), atau dari koordinator nanti (bagian terakhir). |
 
 Halaman harus dibuka lewat `http://localhost`, bukan dengan klik dua kali file
-(`file://`). Web Serial hanya aktif di localhost/HTTPS, dan `catalog.json` dimuat lewat HTTP.
+(`file://`). Web Serial hanya aktif di localhost/HTTPS.
 
 ### Kontrak data yang dipakai web
 
@@ -72,17 +72,22 @@ jaringan mana pun, tidak harus satu Wi-Fi dengan laptop yang memegang ESP32.
 
 ```bash
 cd web/tools/bridge
-node bridge.mjs --port COM5 --nodered https://nodered.103-155-224-184.sslip.io
-node bridge.mjs --demo --nodered https://nodered.103-155-224-184.sslip.io    # tanpa hardware
+node bridge.mjs --port COM5 --nodered https://103-155-224-184.sslip.io
+node bridge.mjs --demo --nodered https://103-155-224-184.sslip.io    # tanpa hardware
 ```
 
 | Alamat | Isi |
 | --- | --- |
-| `https://nodered.103-155-224-184.sslip.io/dashboard/sensor` | Dashboard (FlowFuse Dashboard 2.0): berat live, status sensor, isi troli dengan nama dan harga, grafik berat 5 menit, log 50 event terakhir. Tanpa login |
-| `https://nodered.103-155-224-184.sslip.io/` | Editor flow, login dengan akun Node-RED tim. Flow ada di tab `Smart Market · Sensor` |
+| `https://103-155-224-184.sslip.io/dashboard/sensor` | Dashboard (FlowFuse Dashboard 2.0): berat live, status sensor, isi troli (UID, berat, jam masuk), grafik berat 5 menit, log 50 event terakhir. Tanpa login |
+| `https://103-155-224-184.sslip.io/` | Editor flow, login dengan akun Node-RED tim. Flow ada di tab `Smart Market · Sensor` |
+
+Node-RED tim pindah ke alamat di atas pada 12 Desember 2026 (sebelumnya
+`nodered.103-155-224-184.sslip.io`). Apakah flow sudah terpasang di alamat baru belum diketahui.
+Pada hari itu sertifikat HTTPS kedua alamat gagal diverifikasi dari laptop pemilik (curl dan
+Node), sehingga bridge `--nodered` dan `deploy.mjs` dapat gagal tersambung sampai penyebabnya jelas.
 
 - Bridge mengirim batch tiap 0,5 detik ke `POST /smart-market/sensor`. Isinya payload JSON,
-  log `[SENSOR]`, banner boot, dan `catalog.json` (dikirim ulang tiap menit). Log untuk
+  log `[SENSOR]`, dan banner boot. Katalog produk tidak dikirim. Log untuk
   manusia seperti `[TX-SIMULASI]` tidak dikirim. Format body ada di `tools/bridge/nodered.mjs`.
 - Bila Node-RED tidak bisa dihubungi, data diantrekan (maksimal 500 item; sampel `[SENSOR]`
   terlama dibuang lebih dulu) dan dikirim ulang tiap 3 detik. Bridge mencetak satu pesan saat
@@ -93,15 +98,17 @@ node bridge.mjs --demo --nodered https://nodered.103-155-224-184.sslip.io    # t
   berganti, log, troli, dan grafik dikosongkan agar data demo tidak tercampur data alat.
 - Dashboard Node-RED hanya menampilkan data. Tidak ada perintah `TARE`/`CAL` ke ESP32. Tombol
   **Reset troli & log** hanya mengosongkan tampilan Node-RED.
-- Isi troli disusun dari `ITEM_ADDED`/`ITEM_REMOVED` dengan aturan yang lebih sederhana daripada
-  dashboard 3D: tanpa peringatan selisih berat dan tanpa produk dari registrasi lokal browser.
+- Isi troli disusun dari `ITEM_ADDED`/`ITEM_REMOVED` (apa pun nilai `match`) dengan aturan yang
+  lebih sederhana daripada dashboard 3D: tanpa peringatan selisih berat dan tanpa nama produk.
+  Log menulis cara pemasangan barang keluar, misalnya `ITEM_REMOVED · berat cocok`, dan
+  `REMOVAL_SCAN_NEEDED` tampil di status RFID.
 - State disimpan di context memori Node-RED dan hilang bila Node-RED di-restart.
 - **Keamanan:** endpoint POST tidak memakai autentikasi dan dashboard terbuka untuk publik.
   Siapa pun yang mengetahui URL dapat melihat data dan mengirim data palsu. Kondisi ini cukup
   untuk prototipe; tambahkan token sebelum dipakai di luar pengujian.
 
 Mengubah flow: edit `web/nodered/build-flow.mjs`, jalankan `node build-flow.mjs`, lalu
-`NR_URL=https://nodered.103-155-224-184.sslip.io NR_USER=... NR_PASS=... node deploy.mjs`
+`NR_URL=https://103-155-224-184.sslip.io NR_USER=... NR_PASS=... node deploy.mjs`
 dari folder `web/nodered/`. Deploy hanya mengganti node milik tab ini dan ditolak bila sudah
 ada `ui-base` Dashboard 2.0 lain. Cara lain: menu **Import** di editor Node-RED dengan file
 `web/nodered/smart-market-sensor.json` (palette `@flowfuse/node-red-dashboard` harus terpasang).
@@ -152,7 +159,8 @@ dan muncul peringatan untuk TARE ulang. Error serial non-fatal saat bootloader m
 | Ekspor data uji | Tab **Log** → **Ekspor CSV**. Semua payload sesi ini (waktu lokal, seq, event, UID, nama produk, berat, delta, status) siap dipakai di Excel untuk tabel hasil uji laporan |
 | Checkout / struk | **Checkout** di kartu Isi troli → struk dengan total berat dan harga, peringatan selisih/barang tanpa harga, tombol **Cetak** |
 | Layar TV / pameran | `?kiosk=1` menyembunyikan semua kontrol dan memutar troli pelan. Contoh: `http://<ip>:8787/?ws=auto&kiosk=1` lewat bridge |
-| Presentasi tanpa hardware | `?demo=1`, atau `?demo=1&kiosk=1`. Tombol demo: tambah/keluarkan barang, perubahan tanpa scan, scan tanpa barang, restart ESP |
+| Presentasi tanpa hardware | `?demo=1`, atau `?demo=1&kiosk=1`. Tombol demo: tambah/keluarkan barang, perubahan tanpa scan, scan tanpa barang, restart ESP. **- Barang** mengangkat barang tanpa scan seperti alur normal; bila berat cocok dengan beberapa barang, simulator menempelkan barang itu ke reader |
+| Kartu label 3D | Tarik kartu nama barang di samping troli untuk memindahkannya; garis penunjuk tetap menempel ke bola. Klik biasa tetap memilih barang, klik ganda mengembalikan kartu ke kolomnya. Murni tampilan; posisi hilang saat barang keluar atau halaman dimuat ulang |
 | Bunyi | Pengaturan → Bunyi saat barang masuk/keluar |
 | Konsol ringkas | Tab **Konsol** (`index.html`) atau kartu **KONSOL** (`monitor.html`): satu baris per kejadian (`waktu · #seq · EVENT · detail`), warna hanya untuk status. Klik baris event untuk membuka JSON mentahnya. `[TX-SIMULASI]` tidak ditampilkan; `[SENSOR]` dan `TELEMETRY` dapat disembunyikan. Perintah yang dikirim tampil sebagai `> T` |
 | Wizard kalibrasi | Tombol **C · Kalibrasi** atau tombol fisik ditahan 2 detik. Panel menampilkan langkah 1–3 dari event `CAL_*`, isian massa di langkah 3, dan **Batal (X)**. Di mode demo, **+ Barang** pada langkah 2 meletakkan beban acuan 500 g |
@@ -160,30 +168,32 @@ dan muncul peringatan untuk TARE ulang. Error serial non-fatal saat bootloader m
 
 ## Katalog produk
 
-`catalog.json` memetakan UID ke nama, harga, dan berat nominal (opsional):
+Master produk (nama, harga) dikelola anggota tim lain, jadi repo ini tidak lagi membawa
+`catalog.json`. Untuk uji, dashboard memakai **katalog lokal** di browser (localStorage,
+key `smt.catalog.local.v1`):
 
-```json
-{ "products": { "04A1F201": { "name": "Indomie Goreng", "price": 3500, "weight_g": 85, "tolerance_g": 15 } } }
-```
-
-- UID di file ini **contoh**. Ganti dengan UID asli dari log `[RFID TERBACA]`.
-- UID yang belum dikenal tampil sebagai "Produk tidak dikenal". Klik **Daftarkan**
-  di daftar barang untuk menyimpannya di browser (localStorage), lalu **Ekspor catalog.json**
-  untuk menyimpannya permanen di file.
+- UID yang belum dikenal tampil sebagai "Produk tidak dikenal". Klik **Daftarkan** di daftar
+  barang atau **Tambah Produk** di tab Katalog untuk menyimpannya di browser ini.
+- **Ekspor JSON** menyimpan katalog lokal ke `katalog-lokal.json` berbentuk
+  `{ "products": { "UID": { "name", "price", "weight_g", "tolerance_g" } } }`; **Impor**
+  menerima file itu kembali.
 - Jika `weight_g` diisi, barang diberi tanda ✓ sesuai atau ! beda dari nominal
   (toleransi bawaan: maksimum dari 20 g dan 10%).
+- Simulator memakai `DEMO_PRODUCTS` di `js/sources/demo.js` (UID dan berat saja), sehingga
+  barang demo tampil sebagai UID.
 
 ## Yang dideteksi web
 
 | Kondisi | Tampilan |
 | --- | --- |
-| `ITEM_ADDED` / `ITEM_REMOVED` | Bola jatuh / mengecil, toast, penanda di grafik |
+| `ITEM_ADDED` / `ITEM_REMOVED` | Bola jatuh / mengecil, toast, penanda di grafik. Pesan keluar menyebut berat cocok, scan setelah angkat, atau scan sebelum angkat (field `match`) |
+| `REMOVAL_SCAN_NEEDED` | Banner "BERAT TURUN · SCAN BARANG YANG DIANGKAT" dengan kandidat dan hitung mundur 10 detik, toast, penanda ? di grafik. Selesai saat `ITEM_REMOVED` atau `WEIGHT_CHANGED_UNPAIRED` datang |
 | `RFID_SCAN` | Bola hantu + hitung mundur; untuk barang yang sudah ada, bolanya berkedip |
 | `WEIGHT_CHANGED_UNPAIRED` | Toast merah, penghitung "tanpa scan", penanda ! di grafik |
 | `RFID_INVALID` / `RFID_OFFLINE` | Toast peringatan (UID ditolak) / error (reader RC522 tidak merespons); keranjang tidak berubah |
 | `CAL_STARTED` / `CAL_ZERO_OK` / `CAL_LOAD_OK` / `CAL_ABORTED` | Panel wizard kalibrasi di konsol; keranjang tidak berubah |
 | Berat terukur ≠ jumlah barang (≥ 20 g, stabil) | Peringatan selisih + bola abu "Beban tanpa tag" |
-| Berat keluar beda dari saat masuk | Peringatan `REMOVED_MISMATCH` |
+| Berat keluar beda lebih dari 10 g dari saat masuk | Peringatan `REMOVED_MISMATCH` (toleransi sama dengan firmware) |
 | UID masuk dua kali / keluar tanpa pernah masuk | Peringatan |
 | ESP32 restart, payload terlewat (`seq` loncat) | Peringatan; keranjang dipertahankan |
 | Tidak ada data > 7 dtk | Status "Terhubung, tapi tidak ada data" |
@@ -196,12 +206,12 @@ fisik sama dengan tag yang discan; aturan pemasangan dan batasannya di
 
 ```
 web/
-  index.html, css/style.css, catalog.json
+  index.html, css/style.css
   js/protocol.js   parser baris serial + validasi payload
   js/cart.js       state keranjang per troli (murni, dites)
-  js/catalog.js    katalog UID -> produk
+  js/catalog.js    katalog lokal UID -> produk (localStorage)
   js/layout.js     penumpukan bola di keranjang + warna per UID
-  js/labels.js     penempatan label kiri/kanan tanpa tumpang tindih
+  js/labels.js     penempatan label kiri/kanan tanpa tumpang tindih, kartu tersemat, garis penunjuk
   js/scene.js      three.js: troli, bola, animasi, label + garis
   js/chart.js      grafik garis (canvas)
   js/monitor/      sensor-panel.js (grafik + sesi uji, dipakai index.html dan monitor.html),
@@ -226,7 +236,8 @@ npm test          # node --test, tanpa dependensi
 ```
 
 Mencakup parser (chunk terpotong, `\r\n`, JSON rusak, log `[SENSOR]`), logika keranjang
-(masuk/keluar, timeout, busy, restart, duplikat, selisih berat), katalog, tata letak bola
+(masuk/keluar, berat cocok, minta scan, timeout, busy, restart, duplikat, selisih berat),
+katalog lokal, tata letak bola
 (tidak saling tembus), label, dan integrasi simulator → parser → keranjang selama 20 menit
 simulasi dengan beberapa seed.
 

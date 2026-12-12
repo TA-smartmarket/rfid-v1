@@ -1,6 +1,6 @@
 # SMART MARKET: node sensor RFID + load cell (ESP32)
 
-Repo ini berisi firmware dan alat uji untuk satu ESP32 DOIT DEVKIT V1. ESP32 membaca UID tag 13,56 MHz lewat modul kompatibel RC522 dan membaca berat lewat HX711 dengan satu load cell batang. Aturan intinya: satu scan UID dipasangkan dengan satu perubahan berat stabil minimal 20 g dalam 10 detik, sehingga menghasilkan `ITEM_ADDED` atau `ITEM_REMOVED`. Setiap kasus gagal punya event sendiri, misalnya `TAG_TIMEOUT`, `RFID_BUSY`, dan `WEIGHT_CHANGED_UNPAIRED`.
+Repo ini berisi firmware dan alat uji untuk satu ESP32 DOIT DEVKIT V1. ESP32 membaca UID tag 13,56 MHz lewat modul kompatibel RC522 dan membaca berat lewat HX711 dengan satu load cell batang. Aturan intinya: satu scan UID dipasangkan dengan satu perubahan berat stabil minimal 20 g dalam 10 detik, dan urutannya mengikuti arah barang karena reader ada di luar troli. Barang masuk discan lalu diletakkan (`ITEM_ADDED`). Barang keluar cukup diangkat: penurunan berat dicocokkan dengan daftar barang di RAM firmware (±10 g, `ITEM_REMOVED` dengan `match: "weight"`); bila cocok dengan beberapa barang, firmware mengirim `REMOVAL_SCAN_NEEDED` dan menunggu scan barang yang diangkat (`WAIT_TAG`, 10 detik). Setiap kasus gagal punya event sendiri, misalnya `TAG_TIMEOUT`, `RFID_BUSY`, dan `WEIGHT_CHANGED_UNPAIRED`. Rinciannya di `docs/firmware.md` bagian 3.2.
 
 - **TX/RX masih placeholder Serial.** `sendToServerPlaceholder()` hanya mencetak payload (`simulated: true`, `delivered: false`, `transport: "serial_placeholder"`), dan `receiveFromServerPlaceholder()` menerima perintah `RX ...` yang diketik di Serial Monitor. Kedua nilai itu baru boleh diubah setelah ada bukti penerimaan yang nyata.
 - **Jalur final (blueprint tim):** UART dua arah ke ESP32-S3 koordinator. Jalur ini belum diimplementasikan. MQTT tidak dipakai, baik di jalur final maupun di jalur uji.
@@ -32,7 +32,7 @@ node bridge.mjs --list                    # daftar port
 node bridge.mjs --port COMx               # http://localhost:8787/?ws=auto
 node bridge.mjs --demo                    # simulator, tanpa hardware
 node bridge.mjs --port COMx --lan         # dapat dibuka dari perangkat lain; perintah mati kecuali --allow-commands
-node bridge.mjs --port COMx --nodered https://nodered.103-155-224-184.sslip.io
+node bridge.mjs --port COMx --nodered https://103-155-224-184.sslip.io
 ```
 
 Perintah firmware di Serial Monitor (huruf besar/kecil sama): `H` bantuan, `S` status, `T` TARE, `C` wizard kalibrasi, `X` batal wizard, `R` cek RC522, angka massa (gram) di langkah 3 wizard, serta `RX PING`, `RX S`, dan `RX T`. Nama panjang (`HELP`, `STATUS`, `TARE`, `RFID`, `CAL <gram>`) tetap diterima. Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard. Rinciannya ada di `docs/panduan-hardware.md` bagian 4–5.

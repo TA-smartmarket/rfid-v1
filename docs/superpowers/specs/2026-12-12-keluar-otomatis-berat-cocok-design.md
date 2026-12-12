@@ -1,6 +1,6 @@
 # Desain: barang keluar otomatis dengan berat cocok, penghapusan katalog contoh, dan kartu label yang dapat digeser
 
-Dibuat 12 Desember 2026 dari sesi brainstorming. Status per 12 Desember 2026: desain disetujui pemilik, belum diimplementasikan.
+Dibuat 12 Desember 2026 dari sesi brainstorming. Status per 12 Desember 2026: diimplementasikan (commit `73e76bd`, `befb666`, `58145da`, `10b32dc`, `c99e150`, dan dokumen); lulus tes host, unit test web, dan Playwright mode demo; belum diuji di hardware. Rencana: `tasks/2026-12-12-keluar-otomatis/`. Perubahan saat implementasi: bagian 14.
 
 ## 1. Latar belakang
 
@@ -269,3 +269,13 @@ Bagian ini merangkum perubahan yang perlu tercermin di naskah (Bab 3 dan Bab 4).
 - **Parameter:** `MATCH_TOLERANCE_G` = 10 g dan `CART_MAX` = 32 ditambahkan ke tabel parameter.
 - **Batasan:** bagian 12.
 - **Metrik evaluasi tambahan:** proporsi barang keluar menurut `match`; laju `REMOVAL_SCAN_NEEDED`; laju salah identifikasi pada `match: "weight"` (memerlukan catatan barang yang sebenarnya diangkat); latensi dari barang diangkat sampai `ITEM_REMOVED`; selisih berat keluar terhadap berat masuk per kelas berat.
+
+## 14. Perubahan saat implementasi
+
+- Fase kartu label (bagian 8) dikerjakan sebelum fase dokumen agar dokumen cukup ditulis sekali.
+- Beban lepas tanpa tag di simulator diubah menjadi 30–60 g, di bawah berat produk demo, agar tidak pernah dianggap barang dengan berat cocok; tanpa itu, isi troli simulator dan keranjang web dapat berbeda di tes 20 menit.
+- Tes 20 menit simulator memberi 15 detik setelah mode otomatis dimatikan agar skenario terakhir selesai sebelum keranjang dibandingkan (sama dengan tes Node-RED).
+- Dashboard tidak menampilkan peringatan selisih berat selama pending `scan-out`, karena selisih itu wajar dan sementara. Keterangan grafik mendapat entri "? minta scan".
+- Garis penunjuk kartu tersemat menempel ke tepi kartu yang paling dekat dengan bola (bukan berdasarkan titik tengah kartu), agar garis tidak menyilang saat kartu berada di atas bola.
+- Flow Node-RED menambahkan `REMOVAL_SCAN_NEEDED` ke status RFID dan menulis cara pemasangan pada log `ITEM_REMOVED`.
+- Batasan tambahan yang ditemukan: barang yang keluar otomatis lalu dimasukkan kembali dalam 10 detik dianggap scan konfirmasi, sehingga peletakannya menjadi `WEIGHT_CHANGED_UNPAIRED`. Dicatat di `docs/firmware.md` bagian 3.2.

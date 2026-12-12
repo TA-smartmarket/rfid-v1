@@ -8,7 +8,7 @@ python test/host/run.py
 
 Runner mengompilasi `src/main.cpp` yang sebenarnya dengan pengganti API Arduino,
 HX711, MFRC522, SPI, dan Preferences. Daftar skenario ada di variabel `scenarios`
-pada `run.py` (28 skenario per 11 Desember 2026). Setiap skenario berjalan di proses baru.
+pada `run.py` (39 skenario per 12 Desember 2026). Setiap skenario berjalan di proses baru.
 Semua file hasil kompilasi dibuat di direktori sementara dan dibersihkan otomatis.
 Output JSON diperiksa agar tetap valid serta berlabel simulasi dan belum terkirim.
 
@@ -48,3 +48,14 @@ Build target nyata: `pio run`. Tes host tidak menguji timing listrik, SPI fisik,
 flash NVS nyata, mounting load cell, atau akurasi berat. Urutan pengujian hardware
 ada di `docs/status-dan-uji.md` bagian 2, dan wiring ada di `docs/panduan-hardware.md`
 bagian 2.
+
+Barang keluar (12 Desember 2026):
+- `cart_list`: daftar barang firmware (UID ganda, penuh di barang ke-33, perintah `S`) dan
+  pengosongan saat TARE, nol wizard, dan platform kosong.
+- `match_field`: field `match` di semua payload, tepat setelah `delta_g`.
+- `remove_by_weight`: data sesi `ens2` (85,4/135,0/373,0 g) keluar tanpa scan dengan berat cocok.
+- `remove_no_match`, `match_tolerance` (10,0 g cocok, 10,1 g tidak), `remove_confirm` (scan
+  konfirmasi sekali, jendela 10 detik).
+- `wait_tag_scan`, `wait_tag_other_uid`, `wait_tag_timeout`, `wait_tag_weight_change`,
+  `wait_tag_guards`: `REMOVAL_SCAN_NEEDED` dengan dua kandidat, scan susulan, penutupan sebagai
+  `WEIGHT_CHANGED_UNPAIRED`, TARE/wizard ditolak, drift berhenti, dan gangguan HX711.

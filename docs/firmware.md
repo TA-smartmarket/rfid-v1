@@ -14,11 +14,11 @@ Satu **ESP32 sensor** membaca UID tag melalui RC522 serta berat melalui HX711. H
 | Pembacaan load cell | Sampel HX711 channel A, gain 128 |
 | Kalibrasi dan nol berat | Wizard kalibrasi `C` (bagian 3.1), `T`/`TARE`, `CAL <gram>`, dan tombol GPIO25 |
 | Filter berat | Median-3 pembuang glitch, rata-rata 10 sampel, pemeriksaan kestabilan, kompensasi drift lambat, dan auto-zero |
-| Pemasangan UID dengan perubahan berat | Satu scan, lalu satu perubahan beban |
+| Pemasangan UID dengan perubahan berat | Masuk: scan lalu kenaikan berat. Keluar: penurunan berat dicocokkan dengan daftar barang di troli (berat cocok); scan susulan bila ambigu (bagian 3.2) |
 | TX ke ESP utama | Cetak payload JSON dan pesan transfer simulasi |
 | RX dari ESP utama | Ketik `RX ...` melalui Serial Monitor |
 | Tampilan isi troli | Dashboard web 3D `web/` lewat Web Serial, demo, atau bridge WebSocket; dashboard Node-RED lewat bridge `--nodered` (lihat `web/README.md`) |
-| Nama produk, harga | Sementara di `web/catalog.json` + registrasi lokal di browser |
+| Nama produk, harga | Di luar lingkup node sensor (master produk dikelola anggota tim lain). Untuk uji, dashboard hanya memakai katalog lokal di browser |
 | Database, backend, ESP utama | Tahap selanjutnya |
 
 Kode tidak menggunakan Wi-Fi, ESP-NOW, MQTT, HTTP, atau UART antarkedua ESP. Nilai `simulated: true` dan `delivered: false` pada payload menunjukkan status sebenarnya. Tidak ada ACK asli dari server.
@@ -32,11 +32,11 @@ Urutan layanan di `loop()`:
 1. `serviceIndicators()`: pola LED/buzzer per event dan status kedip.
 2. `serviceHx711()`: satu sampel HX711, cek saturasi, median-3, jendela rata-rata, dan kestabilan.
 3. `serviceCalWizard()`: langkah otomatis wizard kalibrasi (bagian 3.1) dan timeout 60 detik per langkah.
-4. `serviceWeightEvents()`: timeout scan, berat acuan, event perubahan berat, dan kompensasi drift. Dijalankan sebelum scan baru agar perubahan lama dilaporkan lebih dulu. Tidak berjalan selama wizard aktif.
+4. `serviceWeightEvents()`: timeout scan dan `WAIT_TAG`, berat acuan, event perubahan berat (termasuk pencocokan barang keluar), pengosongan daftar barang saat platform kosong, dan kompensasi drift. Dijalankan sebelum scan baru agar perubahan lama dilaporkan lebih dulu. Tidak berjalan selama wizard aktif.
 5. `serviceSerial()`: perintah Serial dan RX simulasi. Baris dipangkas dan diubah ke huruf besar sebelum diproses.
 6. `serviceTareButton()`: tombol GPIO25 (klik pendek = TARE, tahan 2 detik = wizard).
 7. `serviceRfidHealth()`: cek koneksi RC522 setiap 2 detik.
-8. `serviceRfid()`: polling tag dan validasi UID.
+8. `serviceRfid()`: polling tag, validasi UID, scan susulan untuk `WAIT_TAG`, dan scan konfirmasi.
 9. `servicePeriodicOutput()`: log `[SENSOR]` tiap detik dan `TELEMETRY` tiap 5 detik.
 
 ## 3. Kalibrasi dan menentukan barang masuk atau keluar
@@ -61,35 +61,64 @@ IDLE --C / tahan tombol 2 dtk--> KOSONG --raw diam 0,7 dtk--> BEBAN --raw beruba
 
 ### 3.2 Barang masuk atau keluar
 
-Untuk prototipe RC522, gunakan urutan berikut:
+Reader RC522 berada di luar troli, sehingga tag hanya dapat discan saat barang dipegang. Karena itu urutan scan mengikuti arah barang: barang masuk discan **sebelum** diletakkan, sedangkan barang keluar diangkat lebih dulu dan **boleh tidak discan**.
+
+**Barang masuk**
 
 1. Tunggu pembacaan berat valid dan `stabil=ya`.
-2. Dekatkan **satu tag** ke reader, sampai muncul `RFID_SCAN`.
-3. Dalam 10 detik, masukkan atau keluarkan **satu barang yang tag-nya baru discan**.
-4. Lepas tangan dari platform dan tunggu berat stabil.
-5. Berat naik minimal 20 g menghasilkan `ITEM_ADDED`; berat turun minimal 20 g menghasilkan `ITEM_REMOVED`.
+2. Dekatkan **satu tag** ke reader sampai muncul `RFID_SCAN`.
+3. Dalam 10 detik, letakkan barang itu, lepas tangan, dan tunggu berat stabil.
+4. Berat naik minimal 20 g menghasilkan `ITEM_ADDED` (`match: "scan_before"`). UID dan beratnya disimpan di daftar barang firmware.
 
-Untuk mengeluarkan barang, **scan tag barang itu ketika barang masih ditopang platform**, lalu angkat barang setelah UID diterima. Bila mengangkat barang ke reader sudah mengurangi beban sebelum scan, perubahan tersebut tidak akan dipasangkan dengan UID. Tempatkan reader agar tag bisa didekatkan tanpa mengangkat barang, atau gerakkan reader ke tag.
+**Barang keluar**
+
+Angkat barang dan tunggu berat stabil. Firmware mencari **kandidat**, yaitu barang di daftar yang memenuhi |penurunan berat − berat saat masuk| ≤ 10 g (`MATCH_TOLERANCE_G`).
+
+| Kandidat | Keluaran |
+| --- | --- |
+| Tepat satu | `ITEM_REMOVED` dengan UID kandidat dan `match: "weight"` (berat cocok); pola keluar biasa |
+| Dua atau lebih | `REMOVAL_SCAN_NEEDED` dan pola "minta scan" (dua bip sedang). Firmware masuk state `WAIT_TAG` selama 10 detik; tempelkan barang yang masih dipegang ke reader |
+| Tidak ada | `WEIGHT_CHANGED_UNPAIRED` (alarm), misalnya dua barang diangkat bersamaan |
+
+Selama `WAIT_TAG`:
+
+- scan UID kandidat menghasilkan `ITEM_REMOVED` dengan `match: "scan_after"`, tanpa `RFID_SCAN`;
+- scan UID lain, perubahan berat baru minimal 20 g, atau 10 detik tanpa scan menutup penurunan itu sebagai `WEIGHT_CHANGED_UNPAIRED` dengan `delta_g` yang sama. Scan UID lain kemudian diproses sebagai scan biasa (misalnya barang baru yang hendak dimasukkan);
+- TARE dan wizard kalibrasi ditolak, koreksi drift dihentikan, dan gangguan HX711 membatalkan `WAIT_TAG` tanpa event tambahan.
+
+Scan sebelum mengangkat barang tetap diterima: scan lalu penurunan berat minimal 20 g dalam 10 detik menghasilkan `ITEM_REMOVED` dengan `match: "scan_before"`.
+
+Scan UID yang baru keluar lewat berat cocok, dalam 10 detik, dianggap **konfirmasi**: tidak mengirim `RFID_SCAN`, tidak memulai penantian berat, dan hanya berbunyi satu tik. Konfirmasi berlaku sekali per barang.
 
 ```mermaid
 flowchart TD
-    A["UID tag dibaca"] --> B{"Berat valid dan stabil?"}
-    B -->|Tidak| C["RFID_SCAN_UNVERIFIED"]
-    B -->|Ya| D["Simpan UID dan berat acuan"]
-    D --> E{"Delta stabil mencapai ambang?"}
-    E -->|"Belum, sampai 10 detik"| F["TAG_TIMEOUT"]
-    E -->|Ya| G{"Arah delta berat"}
-    G -->|"Naik minimal 20 g"| H["ITEM_ADDED"]
-    G -->|"Turun minimal 20 g"| I["ITEM_REMOVED"]
+    A["Berat berubah stabil >= 20 g"] --> B{"Scan menunggu?"}
+    B -->|"Ya, berat naik"| C["ITEM_ADDED (scan_before)"]
+    B -->|"Ya, berat turun"| D["ITEM_REMOVED (scan_before)"]
+    B -->|"Tidak, berat naik"| U["WEIGHT_CHANGED_UNPAIRED"]
+    B -->|"Tidak, berat turun"| E{"Kandidat berat cocok"}
+    E -->|"1"| F["ITEM_REMOVED (weight)"]
+    E -->|"0"| U
+    E -->|">= 2"| G["REMOVAL_SCAN_NEEDED, WAIT_TAG 10 dtk"]
+    G -->|"Scan kandidat"| H["ITEM_REMOVED (scan_after)"]
+    G -->|"UID lain, berat berubah, atau 10 dtk"| U
 ```
 
-Perubahan beban tanpa scan menghasilkan `WEIGHT_CHANGED_UNPAIRED` dengan `uid: null`. Berat saja tidak menentukan identitas barang. Tag yang tidak terbaca lagi juga tidak otomatis dianggap keluar.
+**Daftar barang firmware.** Daftar di RAM (maksimal 32 barang, `CART_MAX`) hanya dipakai untuk mencocokkan barang keluar; isi keranjang lengkap tetap disusun konsumen (dashboard atau koordinator) dari event. Daftar dikosongkan saat boot, TARE, langkah kosong wizard kalibrasi (`CAL_ZERO_OK`), dan saat platform kembali kosong (berat stabil di bawah 20 g). Pengosongan terakhir menambal selisih bila barang dihapus manual di dashboard. UID yang masuk dua kali memperbarui beratnya; barang ke-33 tidak disimpan sehingga keluarnya tanpa scan menjadi `WEIGHT_CHANGED_UNPAIRED`. Perintah `S` mencetak isi daftar, misalnya `[KERANJANG] 2 barang: 64F140CE 85.4 g, D4B83ECE 135.0 g`.
 
 Sebelum dipasangkan, UID divalidasi. UID dengan panjang selain 4/7/10 byte, berisi 00 atau FF semua, atau berupa UID acak (4 byte berawalan `08`, misalnya dari HP) menghasilkan `RFID_INVALID`. UID tersebut tidak menjadi scan aktif, termasuk saat ada scan lain yang sedang menunggu.
 
 Kode menahan satu UID yang sedang menunggu perubahan berat. Scan tag lain saat itu menghasilkan `RFID_BUSY` dan tidak mengganti UID pertama. `PICC_HaltA()` serta jeda UID 1,2 detik membantu mengurangi pembacaan ulang; angkat tag dari area reader sebelum scan berikutnya.
 
-**Makna verifikasi pada tahap ini:** `ITEM_ADDED`/`ITEM_REMOVED` menunjukkan pasangan scan dan perubahan berat dalam urutan uji di atas. Kode belum mencocokkan berat nominal tiap produk, memastikan tag dan barang yang dibebankan adalah objek yang sama, atau mengelola isi keranjang. Ikuti transaksi satu barang per scan; dua barang sekaligus dapat membuat identitas dan delta berat ambigu.
+**Batasan.**
+
+- Dua barang dengan berat masuk berselisih 20 g atau kurang dapat menjadi kandidat bersama, sehingga keluarnya memerlukan scan.
+- Toleransi 10 g gagal secara aman: penurunan yang menyimpang lebih dari 10 g menjadi `WEIGHT_CHANGED_UNPAIRED`, bukan barang lain yang dikeluarkan. Barang berat berisiko tidak cocok; toleransi ini belum diuji di hardware.
+- Dua barang yang diangkat bersamaan tidak dicocokkan.
+- Barang di bawah 20 g tidak terdeteksi.
+- Barang yang keluar otomatis lalu dimasukkan kembali dalam 10 detik: scan-nya dianggap konfirmasi, sehingga peletakan barang itu menjadi `WEIGHT_CHANGED_UNPAIRED`. Tunggu 10 detik atau scan ulang setelahnya.
+- Daftar barang hilang saat restart. Karena TARE wajib di platform kosong setiap boot, keadaan ini konsisten dengan prosedur, tetapi keranjang di dashboard tetap dipertahankan dan dapat berbeda sampai dibersihkan.
+- Kode tidak mencocokkan berat nominal tiap produk dan tidak memastikan tag dan barang yang dibebankan adalah objek yang sama. Ikuti satu barang per scan.
 
 ## 4. Contoh output dan kontrak data
 
@@ -98,7 +127,7 @@ Contoh berikut ilustratif; UID, urutan, waktu, dan berat akan mengikuti perangka
 ```text
 *** [RFID TERBACA] UID=04AB12CD ***
 [TX-SIMULASI] Data sudah ditransfer ke ESP utama (SIMULASI; hanya Serial Monitor).
-{"device_id":"TROLLEY_SENSOR_01","seq":1,"uptime_ms":12000,"event":"RFID_SCAN","uid":"04AB12CD","weight_g":0.0,"delta_g":null,"stable":true,"calibrated":true,"tared":true,"hx711_online":true,"simulated":true,"delivered":false,"transport":"serial_placeholder"}
+{"device_id":"TROLLEY_SENSOR_01","seq":1,"uptime_ms":12000,"event":"RFID_SCAN","uid":"04AB12CD","weight_g":0.0,"delta_g":null,"match":null,"stable":true,"calibrated":true,"tared":true,"hx711_online":true,"simulated":true,"delivered":false,"transport":"serial_placeholder"}
 [RFID] Masukkan/keluarkan barang dalam 10 detik; satu barang saja.
 ```
 
@@ -113,6 +142,7 @@ Setelah barang 250 g dimasukkan dan pembacaan stabil:
   "uid": "04AB12CD",
   "weight_g": 250.0,
   "delta_g": 250.0,
+  "match": "scan_before",
   "stable": true,
   "calibrated": true,
   "tared": true,
@@ -132,6 +162,7 @@ Setelah barang 250 g dimasukkan dan pembacaan stabil:
 | `uid` | String hex dari UID; `null` jika tidak terpasangkan dengan tag |
 | `weight_g` | Berat total barang di atas platform setelah TARE; `null` bila belum valid |
 | `delta_g` | Selisih dari berat acuan untuk event perubahan, bukan berat nominal dari database; `null` untuk event lain |
+| `match` | Cara pemasangan: `"scan_before"` untuk `ITEM_ADDED` dan barang keluar yang discan dulu, `"weight"` untuk barang keluar dengan berat cocok, `"scan_after"` untuk scan susulan setelah `REMOVAL_SCAN_NEEDED`; `null` untuk event lain. Log lama tanpa field ini tetap sah |
 | `stable` | Jendela sampel memenuhi ambang dan waktu kestabilan |
 | `calibrated` / `tared` | Status faktor kalibrasi dan nol platform |
 | `hx711_online` | Sampel HX711 masih diterima menurut timeout program |
@@ -140,14 +171,15 @@ Setelah barang 250 g dimasukkan dan pembacaan stabil:
 
 | Event | Arti |
 | --- | --- |
-| `RFID_SCAN` | UID diterima dan menunggu perubahan berat |
+| `RFID_SCAN` | UID diterima dan menunggu perubahan berat. Tidak dikirim untuk scan susulan `WAIT_TAG` maupun scan konfirmasi |
 | `RFID_SCAN_UNVERIFIED` | UID terbaca, tetapi pembacaan berat belum siap dipasangkan |
 | `RFID_BUSY` | Scan berikutnya ditolak karena scan pertama belum selesai |
 | `RFID_INVALID` | UID ditolak sebagai identitas barang: panjang bukan 4/7/10 byte, berisi 00/FF semua, atau UID acak berawalan `08`. Alasannya dicetak di log `[RFID]` |
 | `RFID_OFFLINE` | Cek berkala 2 detik gagal: `VersionReg` 0x00/0xFF atau tes tulis-baca SPI gagal. Dilaporkan sekali; reader diinisialisasi ulang otomatis saat merespons lagi. Scan yang sedang menunggu tidak dibatalkan |
 | `ITEM_ADDED` | Scan aktif diikuti kenaikan berat stabil sesuai ambang |
-| `ITEM_REMOVED` | Scan aktif diikuti penurunan berat stabil sesuai ambang |
-| `WEIGHT_CHANGED_UNPAIRED` | Perubahan stabil terdeteksi tanpa scan aktif |
+| `ITEM_REMOVED` | Barang keluar: scan aktif lalu penurunan berat (`scan_before`), penurunan berat dengan tepat satu kandidat (`weight`), atau scan kandidat selama `WAIT_TAG` (`scan_after`) |
+| `REMOVAL_SCAN_NEEDED` | Penurunan berat cocok dengan dua barang atau lebih; `uid` null, `delta_g` berisi penurunan. Firmware menunggu scan barang yang diangkat selama 10 detik (`WAIT_TAG`). Daftar kandidat tidak dikirim; konsumen menghitungnya dari keranjang |
+| `WEIGHT_CHANGED_UNPAIRED` | Kenaikan berat tanpa scan, penurunan berat tanpa kandidat, atau `WAIT_TAG` yang berakhir tanpa scan kandidat |
 | `TAG_TIMEOUT` | Scan dibatalkan karena batas 10 detik terlewati |
 | `HX711_TIMEOUT` | Tidak ada sampel baru selama lebih dari 1,5 detik; TARE dibatalkan dan perlu diulang |
 | `HX711_SATURATION` | Raw mencapai batas ADC pada 3 sampel berturut-turut; berat tidak valid, scan dibatalkan, periksa wiring/beban. Dilaporkan sekali per kejadian; dianggap pulih setelah 10 sampel normal berturut-turut, lalu TARE ulang |
@@ -169,7 +201,9 @@ Satu baris JSON adalah satu payload. Baris log seperti `[SENSOR]` dan `[TX-SIMUL
 | `STABLE_BAND_G` | 5 g | Selisih maksimum-minimum sampel yang masih dianggap diam |
 | `STABLE_HOLD_MS` | 700 ms | Lamanya jendela harus memenuhi ambang kestabilan |
 | `CHANGE_THRESHOLD_G` | 20 g | Delta minimum yang menghasilkan event masuk/keluar |
-| `TAG_TIMEOUT_MS` | 10.000 ms | Batas menunggu perubahan setelah scan |
+| `MATCH_TOLERANCE_G` | 10 g | Selisih maksimum penurunan berat terhadap berat saat masuk agar barang dianggap kandidat (berat cocok). Nilai awal pilihan pemilik; belum diuji dengan barang berat |
+| `CART_MAX` | 32 barang | Kapasitas daftar barang di RAM untuk pencocokan barang keluar |
+| `TAG_TIMEOUT_MS` | 10.000 ms | Batas menunggu perubahan setelah scan; juga batas `WAIT_TAG` dan jendela scan konfirmasi |
 | `HX_TIMEOUT_MS` | 1.500 ms | Batas tidak ada sampel baru |
 | `RFID_COOLDOWN_MS` | 1.200 ms | Mengurangi scan ulang UID yang sama dalam waktu dekat |
 | `RFID_HEALTH_MS` | 2.000 ms | Interval cek koneksi RC522 dan status antena |

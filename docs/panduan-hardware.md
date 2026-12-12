@@ -73,7 +73,9 @@ Jenis buzzer (aktif atau pasif), tegangan, dan arusnya belum dikonfirmasi. Janga
 | --- | --- | --- | --- |
 | Sistem siap | `[SISTEM] Berat acuan siap` (setelah TARE/kalibrasi) | 1 tik 50 | 0 |
 | Barang masuk | `ITEM_ADDED` | 1 bip 300 | 1 |
-| Barang keluar | `ITEM_REMOVED` | 2 bip: 100 nyala, 100 mati, 100 nyala | 1 |
+| Barang keluar | `ITEM_REMOVED` (berat cocok, scan setelah angkat, atau scan dulu) | 2 bip: 100 nyala, 100 mati, 100 nyala | 1 |
+| Minta scan barang keluar | `REMOVAL_SCAN_NEEDED`: berat turun cocok dengan beberapa barang; tempelkan barang yang diangkat ke reader dalam 10 detik | 2 bip sedang: 200 nyala, 150 mati, 200 nyala | 2 |
+| Scan konfirmasi | Scan UID yang baru keluar dengan berat cocok (tanpa event) | 1 tik 50 | 0 |
 | Peringatan | `RFID_INVALID`, `RFID_BUSY`, `RFID_SCAN_UNVERIFIED`, `TAG_TIMEOUT`, `CAL_ABORTED`; juga TARE/`C` ditolak dan massa wizard tidak valid | 3 bip cepat 60/60 | 2 |
 | Wizard mulai | `CAL_STARTED` | 1 bip 150 | 2 |
 | Nol tersimpan | `CAL_ZERO_OK` | 1 tik 50 | 2 |
@@ -186,7 +188,7 @@ Huruf besar dan kecil diperlakukan sama (`t` = `T`, `rx t` = `RX T`). Nama panja
 | Perintah | Alias | Hasil | Lewat `RX` |
 | --- | --- | --- | --- |
 | `H` | `HELP` | Menampilkan bantuan | Tidak |
-| `S` | `STATUS`, `GET_STATUS` | Mencetak satu payload `STATUS` | Ya (`RX S`) |
+| `S` | `STATUS`, `GET_STATUS` | Mencetak satu payload `STATUS` dan isi daftar barang firmware, misalnya `[KERANJANG] 2 barang: 64F140CE 85.4 g, D4B83ECE 135.0 g` | Ya (`RX S`) |
 | `T` | `TARE` | Menetapkan nol platform kosong dari jendela raw terbaru | Ya (`RX T`) |
 | `C` | — | Memulai wizard kalibrasi (bagian 4.1) | Tidak |
 | `X` | — | Membatalkan wizard kalibrasi | Tidak |
@@ -196,7 +198,7 @@ Huruf besar dan kecil diperlakukan sama (`t` = `T`, `rx t` = `RX T`). Nama panja
 | `PING` | — | Mencetak payload `PONG` | Ya (`RX PING`) |
 | Tombol GPIO25 | — | Klik pendek = TARE; tahan 2 detik = wizard kalibrasi (bagian 2.5) | — |
 
-`RX` adalah awalan simulasi perintah dari ESP utama, bukan data yang benar-benar diterima lewat radio. Perintah yang terlalu panjang dibuang sebagai satu baris; parser tidak mengeksekusi potongan akhirnya. `T`, `C`, dan `CAL` ditolak selama masih ada scan menunggu perubahan berat. Selama wizard berjalan, hanya `H`, `S`, `R`, `X`, `PING`, dan angka massa (langkah 3) yang dilayani.
+`RX` adalah awalan simulasi perintah dari ESP utama, bukan data yang benar-benar diterima lewat radio. Perintah yang terlalu panjang dibuang sebagai satu baris; parser tidak mengeksekusi potongan akhirnya. `T`, `C`, dan `CAL` ditolak selama masih ada scan menunggu perubahan berat atau firmware menunggu scan barang keluar (`WAIT_TAG`, setelah `REMOVAL_SCAN_NEEDED`). Selama wizard berjalan, hanya `H`, `S`, `R`, `X`, `PING`, dan angka massa (langkah 3) yang dilayani.
 
 ## Referensi teknis
 
