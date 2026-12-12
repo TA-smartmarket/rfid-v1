@@ -1,4 +1,5 @@
 #include "../../src/main.cpp"
+#include "../../src/net.cpp"
 #include <iostream>
 #include <limits>
 #include <vector>
@@ -97,7 +98,7 @@ void holdButton(bool pressed, uint32_t durationMs) {
 }
 // Saat sistem siap, LED mengikuti buzzer persis selama pola berjalan.
 void expectPattern(const char *eventName, const std::vector<uint32_t> &pulses) {
-  sendToServerPlaceholder(eventName);
+  sendToServer(eventName);
   const Trace trace = runIndicators(2500);
   assert(trace.buzzer == pulses && trace.led == pulses);
   assert(!buzzing() && !ledHigh());
@@ -131,6 +132,45 @@ void ambiguousDrop() {
   assert(removalWait.active && event("REMOVAL_SCAN_NEEDED"));
 }
 
+// ---------- Wi-Fi + MQTT ----------
+const std::string T_EVENT = "smartmarket/trolley/TROLLEY_SENSOR_01/event";
+const std::string T_LOG = "smartmarket/trolley/TROLLEY_SENSOR_01/log";
+const std::string T_STATUS = "smartmarket/trolley/TROLLEY_SENSOR_01/status";
+const std::string T_CMD = "smartmarket/trolley/TROLLEY_SENSOR_01/cmd";
+std::string hex(const std::string &s) {
+  std::string out;
+  char b[3];
+  for (unsigned char c : s) { snprintf(b, sizeof(b), "%02X", c); out += b; }
+  return out;
+}
+void net() { netService(onNetCommand); }
+void mqttFire(esp_mqtt_event_id_t id, int msgId = 0, std::string topic = "", std::string data = "") {
+  esp_mqtt_event_t e = {};
+  e.event_id = id; e.client = &mqtt.client; e.msg_id = msgId;
+  topic += '\0'; data += '\0';
+  e.topic = &topic[0]; e.topic_len = static_cast<int>(topic.size() - 1);
+  e.data = &data[0]; e.data_len = static_cast<int>(data.size() - 1);
+  mqtt.handler(nullptr, "MQTT_EVENTS", id, &e);
+}
+// Wi-Fi "HP" dan akun broker tersimpan, Wi-Fi tersambung, broker CONNECTED.
+void connectAll() {
+  command("WIFI ADD " + hex("HP") + " " + hex("pw12345678"));
+  command("MQTT USER " + hex("market") + " " + hex("sandi"));
+  WiFi.nets = {{"Tetangga", -40}, {"HP", -55}};
+  net();
+  net();
+  WiFi.st = WL_CONNECTED;
+  net();
+  mqttFire(MQTT_EVENT_CONNECTED);
+  net();
+}
+std::vector<MqttPub> pubsOn(const std::string &topic) {
+  std::vector<MqttPub> out;
+  for (const MqttPub &p : mqtt.pubs) if (p.topic == topic) out.push_back(p);
+  return out;
+}
+long seqOf(const std::string &json) { return std::stol(json.substr(json.find("\"seq\":") + 6)); }
+
 void calibrate() {
   samples(200000);
   command("TARE");
@@ -154,6 +194,14 @@ int main(int argc, char **argv) {
   if (scenario == "rfid_offline") rfid.version = 0xFF;
   if (scenario == "buzzer_failure") ledcSetupOk = false;
   setup();
+  if (scenario == "net_unconfigured") {
+    assert(printed("boot_id=1A2B3C4D") && printed("[WIFI] Belum ada jaringan tersimpan"));
+    net();
+    assert(WiFi.scans == 0 && !mqtt.inited);
+    sendToServer("STATUS");
+    assert(printed("\"boot_id\":\"1A2B3C4D\"") && mqtt.pubs.empty());
+    return 0;
+  }
   if (scenario == "startup") {
     assert(!weightAvailable());
     command("TARE");
@@ -398,22 +446,22 @@ int main(int argc, char **argv) {
       playPattern(PATTERN_READY);
       assert(runIndicators(500).buzzer == std::vector<uint32_t>{50});
       // Prioritas lebih rendah diabaikan; alarm tetap berjalan (pulsa pertama diukur dari +100 ms).
-      sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED");
+      sendToServer("WEIGHT_CHANGED_UNPAIRED");
       runIndicators(100);
-      sendToServerPlaceholder("RFID_BUSY");
+      sendToServer("RFID_BUSY");
       assert(runIndicators(2500).buzzer == (std::vector<uint32_t>{300, 400, 400}));
       // Prioritas lebih tinggi menggantikan: sensor error menyambung nyala 1 detik.
-      sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED");
+      sendToServer("WEIGHT_CHANGED_UNPAIRED");
       runIndicators(100);
-      sendToServerPlaceholder("RFID_OFFLINE");
+      sendToServer("RFID_OFFLINE");
       assert(runIndicators(2500).buzzer == std::vector<uint32_t>{1000});
       // Prioritas sama menggantikan dari awal.
-      sendToServerPlaceholder("ITEM_ADDED");
+      sendToServer("ITEM_ADDED");
       runIndicators(100);
-      sendToServerPlaceholder("ITEM_REMOVED");
+      sendToServer("ITEM_REMOVED");
       assert(runIndicators(2500).buzzer == (std::vector<uint32_t>{100, 100}));
       // Loop tertahan lama: pola selesai tanpa pulsa tersisa.
-      sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED");
+      sendToServer("WEIGHT_CHANGED_UNPAIRED");
       nowMs += 5000;
       serviceIndicators();
       assert(!buzzing() && !ledHigh() && activePattern == nullptr);
@@ -844,6 +892,115 @@ int main(int argc, char **argv) {
       nowMs += HX_TIMEOUT_MS + 1;
       serviceHx711();
       assert(event("HX711_TIMEOUT") && !removalWait.active && !event("WEIGHT_CHANGED_UNPAIRED"));
+    } else if (scenario == "net_config") {
+      command("WIFI ADD " + hex("Kost Ris") + " " + hex("rahasia123"));
+      assert(printed("[WIFI] Disimpan \"Kost Ris\" (1/3)") && !printed("rahasia123"));
+      assert(netPrefs.strings["s0"] == "Kost Ris" && netPrefs.strings["p0"] == "rahasia123");
+      command("wifi add " + hex("Kost Ris") + " " + hex("baru"));  // Huruf kecil, SSID sama: ditimpa.
+      assert(netWifiCount == 1 && std::string(netWifi[0].pass) == "baru");
+      command("WIFI ADD " + hex("HP") + " " + hex("x"));
+      command("WIFI ADD " + hex("Rumah") + " " + hex("y"));
+      command("WIFI ADD " + hex("Kampus") + " " + hex("z"));
+      assert(netWifiCount == 3 && printed("Ditolak: sudah 3 jaringan tersimpan"));
+      command("WIFI LIST");
+      assert(printed(("[WIFI] Jaringan 1 hex=" + hex("Kost Ris") + " \"Kost Ris\"").c_str()));
+      command("WIFI DEL " + hex("Rumah"));
+      assert(netWifiCount == 2 && printed("[WIFI] Dihapus \"Rumah\" (2/3)") && netPrefs.strings.count("s2") == 0);
+      command("WIFI ADD ZZ");
+      assert(printed("Ditolak: SSID/password harus hex"));
+      command("RX WIFI LIST");
+      assert(printed("hanya diterima dari Serial lokal"));
+      command("MQTT USER " + hex("market") + " " + hex("sandi-broker"));
+      assert(printed("[MQTT] Akun disimpan: user \"market\"") && !printed("sandi-broker"));
+      command("MQTT HOST " + hex("broker.local") + " 1883");
+      assert(printed("[MQTT] Broker disimpan: broker.local:1883"));
+      command("NET");
+      assert(printed("[WIFI] Status: tidak terhubung; 2/3") && printed("[MQTT] Status: putus; host broker.local:1883"));
+      // SSID 32 byte + password 63 byte: baris 199 karakter muat di buffer 256.
+      const std::string longSsid(32, 'S'), longPass(63, 'p');
+      command("WIFI DEL " + hex("HP"));
+      command("WIFI ADD " + hex(longSsid) + " " + hex(longPass));
+      assert(netWifiCount == 2 && std::string(netWifi[1].pass) == longPass);
+    } else if (scenario == "net_connect") {
+      connectAll();
+      assert(WiFi.ssid == "HP" && WiFi.pass == "pw12345678");
+      assert(printed("[WIFI] Terhubung \"HP\" IP 192.168.1.5 RSSI -61 dBm") && printed("[MQTT] Terhubung"));
+      assert(mqtt.started && mqtt.uri == "mqtts://103-155-224-184.sslip.io:8883" && mqtt.bundle);
+      assert(mqtt.user == "market" && mqtt.pass == "sandi" && mqtt.clientId == "TROLLEY_SENSOR_01");
+      assert(mqtt.lwtTopic == T_STATUS && mqtt.lwtRetain == 1 &&
+             mqtt.lwtMsg == "{\"device_id\":\"TROLLEY_SENSOR_01\",\"boot_id\":\"1A2B3C4D\",\"state\":\"offline\"}");
+      assert(mqtt.subs.size() == 1 && mqtt.subs[0] == T_CMD);
+      const auto status = pubsOn(T_STATUS);
+      assert(status.size() == 1 && status[0].retain == 1 && status[0].data.find("\"online\"") != std::string::npos);
+      scan(1);
+      setWeight(174);
+      // TARE_OK, CALIBRATION_OK, TARE_OK dari calibrate() diantrekan selama offline lalu dikirim saat CONNECTED.
+      auto events = pubsOn(T_EVENT);
+      assert(events.size() == 5 && events[0].data.find("\"TARE_OK\"") != std::string::npos);
+      const MqttPub added = events.back();
+      assert(added.qos == 1 && added.data.find("\"ITEM_ADDED\"") != std::string::npos);
+      assert(added.data.find("\"boot_id\":\"1A2B3C4D\"") != std::string::npos);
+      sendToServer("TELEMETRY");
+      assert(pubsOn(T_EVENT).back().qos == 0);
+      nowMs += LOG_INTERVAL_MS;
+      servicePeriodicOutput();
+      const auto logs = pubsOn(T_LOG);
+      assert(!logs.empty() && logs.back().qos == 0 && logs.back().data.rfind("[SENSOR] raw=", 0) == 0);
+      int addedId = 0;
+      for (size_t i = 0; i < mqtt.pubs.size(); ++i) {
+        if (mqtt.pubs[i].data.find("\"ITEM_ADDED\"") != std::string::npos) addedId = 100 + static_cast<int>(i);
+      }
+      Serial.output.clear();
+      mqttFire(MQTT_EVENT_PUBLISHED, addedId);
+      net();
+      assert(printed(("[MQTT] Terkirim seq=" + std::to_string(seqOf(added.data))).c_str()));
+      WiFi.st = WL_DISCONNECTED;
+      net();
+      assert(printed("[WIFI] Putus dari \"HP\""));
+    } else if (scenario == "net_offline_queue") {
+      connectAll();
+      mqttFire(MQTT_EVENT_DISCONNECTED);
+      net();
+      assert(printed("[MQTT] Putus"));
+      const size_t before = mqtt.pubs.size();
+      sendToServer("ITEM_ADDED", "AA01", true, 10, "scan_before");
+      sendToServer("TELEMETRY");
+      sendToServer("ITEM_REMOVED", "AA01", true, -10, "weight");
+      assert(mqtt.pubs.size() == before && netQueueCount == 2);
+      for (int i = 0; i < 50; ++i) sendToServer("WEIGHT_CHANGED_UNPAIRED", nullptr, true, 25);
+      assert(netQueueCount == 50 && printed("[MQTT] Antrean penuh; payload seq="));
+      mqttFire(MQTT_EVENT_CONNECTED);
+      net();
+      assert(printed("[MQTT] Mengirim 50 payload dari antrean") && netQueueCount == 0);
+      long last = -1;
+      for (size_t i = before; i < mqtt.pubs.size(); ++i) {
+        if (mqtt.pubs[i].topic != T_EVENT) continue;
+        const long seq = seqOf(mqtt.pubs[i].data);
+        assert(seq > last && mqtt.pubs[i].data.find("TELEMETRY") == std::string::npos);
+        last = seq;
+      }
+      mqtt.enqueueOk = false;  // Broker menolak enqueue: event penting tetap diantrekan.
+      sendToServer("ITEM_ADDED", "AA02", true, 10, "scan_before");
+      assert(netQueueCount == 1);
+    } else if (scenario == "net_cmd") {
+      connectAll();
+      Serial.output.clear();
+      mqttFire(MQTT_EVENT_DATA, 0, T_CMD, "s");
+      net();
+      assert(printed("[MQTT] Perintah dari topik cmd: S") && event("STATUS"));
+      mqttFire(MQTT_EVENT_DATA, 0, T_CMD, "t");
+      net();
+      assert(event("TARE_OK"));
+      mqttFire(MQTT_EVENT_DATA, 0, T_CMD, "WIFI LIST");
+      net();
+      assert(printed("hanya diterima dari Serial lokal"));
+      mqttFire(MQTT_EVENT_DATA, 0, T_CMD, "C");
+      net();
+      assert(!event("CAL_STARTED"));
+      Serial.output.clear();
+      mqttFire(MQTT_EVENT_DATA, 0, "smartmarket/trolley/LAIN/cmd", "T");
+      net();
+      assert(!printed("Perintah dari topik cmd"));
     } else { assert(false); }
   }
   std::cout << Serial.output;

@@ -6,6 +6,8 @@
 #include <deque>
 #include <cassert>
 #include <cstring>
+#include <map>
+#include <vector>
 using byte = uint8_t;
 static uint32_t nowMs = 0;
 uint32_t millis() { return nowMs; }
@@ -90,10 +92,104 @@ struct MFRC522 {
 struct Preferences {
   float stored = 0;
   bool openOk = true, writeOk = true;
+  std::map<std::string, std::string> strings;  // Namespace trolley_net (Wi-Fi, broker).
+  std::map<std::string, unsigned> numbers;
   bool begin(const char *, bool) { return openOk; }
   float getFloat(const char *, float fallback) { return stored == 0 ? fallback : stored; }
   size_t putFloat(const char *, float value) {
     if (!writeOk) return 0;
     stored = value; return sizeof(float);
   }
+  size_t getString(const char *key, char *out, size_t max) {
+    auto it = strings.find(key);
+    if (it == strings.end()) { if (max) out[0] = '\0'; return 0; }
+    snprintf(out, max, "%s", it->second.c_str()); return it->second.size() + 1;
+  }
+  size_t putString(const char *key, const char *value) { strings[key] = value; return strlen(value); }
+  bool remove(const char *key) { strings.erase(key); numbers.erase(key); return true; }
+  uint8_t getUChar(const char *key, uint8_t fallback) { return numbers.count(key) ? numbers[key] : fallback; }
+  size_t putUChar(const char *key, uint8_t v) { numbers[key] = v; return 1; }
+  uint16_t getUShort(const char *key, uint16_t fallback) { return numbers.count(key) ? numbers[key] : fallback; }
+  size_t putUShort(const char *key, uint16_t v) { numbers[key] = v; return 2; }
 };
+
+// ---------- Wi-Fi dan esp-mqtt (net.cpp) ----------
+uint32_t esp_random() { return 0x1A2B3C4DU; }
+typedef int esp_err_t;
+constexpr esp_err_t ESP_OK = 0;
+typedef const char *esp_event_base_t;
+typedef void (*esp_event_handler_t)(void *, esp_event_base_t, int32_t, void *);
+struct portMUX_TYPE { int unused; };
+#define portMUX_INITIALIZER_UNLOCKED {0}
+#define portENTER_CRITICAL(m) ((void)(m))
+#define portEXIT_CRITICAL(m) ((void)(m))
+struct MockString { std::string s; const char *c_str() const { return s.c_str(); } };
+struct IPAddress { uint8_t b[4]; uint8_t operator[](int i) const { return b[i]; } };
+constexpr int WL_CONNECTED = 3, WL_DISCONNECTED = 6, WIFI_STA = 1, WIFI_SCAN_RUNNING = -1;
+struct WiFiMock {
+  int st = WL_DISCONNECTED;
+  bool scanning = false;
+  int scans = 0, beginCalls = 0, disconnects = 0;
+  std::vector<std::pair<std::string, int>> nets;  // Hasil pindai: SSID, RSSI.
+  std::string ssid, pass;
+  void persistent(bool) {}
+  void setAutoReconnect(bool) {}
+  void mode(int) {}
+  int scanNetworks(bool) { scanning = true; ++scans; return WIFI_SCAN_RUNNING; }
+  int scanComplete() { return scanning ? static_cast<int>(nets.size()) : -2; }
+  MockString SSID(int i) { return {nets[i].first}; }
+  int RSSI(int i) { return nets[i].second; }
+  int RSSI() { return -61; }
+  void scanDelete() { scanning = false; }
+  void begin(const char *s, const char *p) { ssid = s; pass = p; ++beginCalls; }
+  int status() { return st; }
+  void disconnect() { ++disconnects; st = WL_DISCONNECTED; }
+  IPAddress localIP() { return {{192, 168, 1, 5}}; }
+} WiFi;
+
+enum esp_mqtt_event_id_t {
+  MQTT_EVENT_ANY = -1, MQTT_EVENT_ERROR = 0, MQTT_EVENT_CONNECTED, MQTT_EVENT_DISCONNECTED,
+  MQTT_EVENT_SUBSCRIBED, MQTT_EVENT_UNSUBSCRIBED, MQTT_EVENT_PUBLISHED, MQTT_EVENT_DATA,
+};
+struct esp_mqtt_client { int id; };
+typedef esp_mqtt_client *esp_mqtt_client_handle_t;
+struct esp_mqtt_client_config_t {
+  const char *uri, *client_id, *username, *password, *lwt_topic, *lwt_msg;
+  int lwt_qos, lwt_retain, keepalive, reconnect_timeout_ms;
+  esp_err_t (*crt_bundle_attach)(void *);
+};
+struct esp_mqtt_event_t {
+  esp_mqtt_event_id_t event_id; esp_mqtt_client_handle_t client;
+  char *data; int data_len; char *topic; int topic_len; int msg_id;
+};
+typedef esp_mqtt_event_t *esp_mqtt_event_handle_t;
+struct MqttPub { std::string topic, data; int qos, retain; };
+struct MqttMock {
+  esp_mqtt_client client{1};
+  bool inited = false, started = false, enqueueOk = true, bundle = false;
+  std::string uri, user, pass, clientId, lwtTopic, lwtMsg;
+  int lwtRetain = 0, nextId = 100, destroys = 0;
+  esp_event_handler_t handler = nullptr;
+  std::vector<MqttPub> pubs;
+  std::vector<std::string> subs;
+} mqtt;
+extern "C" esp_err_t esp_crt_bundle_attach(void *) { return ESP_OK; }
+esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *c) {
+  mqtt.inited = true; mqtt.uri = c->uri; mqtt.user = c->username; mqtt.pass = c->password;
+  mqtt.clientId = c->client_id; mqtt.lwtTopic = c->lwt_topic; mqtt.lwtMsg = c->lwt_msg;
+  mqtt.lwtRetain = c->lwt_retain; mqtt.bundle = c->crt_bundle_attach == esp_crt_bundle_attach;
+  return &mqtt.client;
+}
+esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t, esp_mqtt_event_id_t, esp_event_handler_t h, void *) {
+  mqtt.handler = h; return ESP_OK;
+}
+esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t) { mqtt.started = true; return ESP_OK; }
+esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t) { mqtt.started = false; return ESP_OK; }
+esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t) { ++mqtt.destroys; mqtt.inited = false; return ESP_OK; }
+int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t, const char *topic, int) { mqtt.subs.push_back(topic); return 1; }
+int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *t, const char *d, int len, int q, int r) {
+  mqtt.pubs.push_back({t, len > 0 ? std::string(d, len) : std::string(d), q, r}); return mqtt.nextId++;
+}
+int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t c, const char *t, const char *d, int len, int q, int r, bool) {
+  return mqtt.enqueueOk ? esp_mqtt_client_publish(c, t, d, len, q, r) : -1;
+}

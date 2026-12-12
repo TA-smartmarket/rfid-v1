@@ -18,10 +18,11 @@ scenarios = ["startup", "restart", "rfid_offline", "rfid_health", "rfid_invalid"
              "buzzer_failure", "glitch", "drift",
              "cart_list", "match_field", "remove_by_weight", "remove_no_match", "remove_confirm",
              "match_tolerance", "wait_tag_scan", "wait_tag_other_uid", "wait_tag_timeout",
-             "wait_tag_weight_change", "wait_tag_guards"]
+             "wait_tag_weight_change", "wait_tag_guards",
+             "net_unconfigured", "net_config", "net_connect", "net_offline_queue", "net_cmd"]
 with tempfile.TemporaryDirectory(prefix="rfid-tests-") as temporary:
     build = Path(temporary)
-    for name in ["Arduino.h", "SPI.h", "MFRC522.h", "HX711.h", "Preferences.h"]:
+    for name in ["Arduino.h", "SPI.h", "MFRC522.h", "HX711.h", "Preferences.h", "WiFi.h", "mqtt_client.h"]:
         (build / name).write_text('#include "mocks.hpp"\n')
     binary = build / "firmware-tests.exe"
     subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
@@ -34,8 +35,9 @@ with tempfile.TemporaryDirectory(prefix="rfid-tests-") as temporary:
         for line in result.stdout.splitlines():
             if line.startswith("{"):
                 payload = json.loads(line)
-                assert payload["simulated"] is True
-                assert payload["delivered"] is False
-                assert payload["transport"] == "serial_placeholder"
+                assert payload["simulated"] is False
+                assert "delivered" not in payload
+                assert payload["transport"] == "mqtt"
+                assert payload["boot_id"] == "1A2B3C4D"
         print(f"PASS {scenario}")
 print(f"All {len(scenarios)} host scenarios passed (no physical hardware tested).")

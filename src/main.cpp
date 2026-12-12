@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include "net.h"
 
 // ESP32 klasik: DOIT DEVKIT V1 / ESP-WROOM-32.
 constexpr uint8_t RFID_SS = 23;
@@ -204,9 +205,9 @@ bool ledOn = false;
 bool buzzerOn = false;
 
 // Deklarasi eksplisit agar default argument juga aman saat disalin ke .ino.
-void sendToServerPlaceholder(const char *event, const char *uid = nullptr,
-                             bool hasDelta = false, float deltaG = 0.0f,
-                             const char *match = nullptr);
+void sendToServer(const char *event, const char *uid = nullptr,
+                  bool hasDelta = false, float deltaG = 0.0f,
+                  const char *match = nullptr);
 void abortCalWizard(const char *reason, bool restore);
 
 bool calWizardActive() { return cal.step != CAL_IDLE; }
@@ -287,37 +288,31 @@ long median3(long a, long b, long c) {
   return a > b ? a : b;
 }
 
-// Boundary TX. Fungsi ini HANYA mencetak: tidak mengirim ke ESP lain.
+// Boundary TX: cetak satu baris JSON ke Serial, lalu kirim ke topik MQTT event (net.cpp).
 // match: "scan_before" | "scan_after" | "weight" untuk ITEM_ADDED/ITEM_REMOVED, selain itu null.
-void sendToServerPlaceholder(const char *event, const char *uid,
-                             bool hasDelta, float deltaG, const char *match) {
-  // Indikator lokal. Pertahankan baris ini saat transport asli menggantikan isi fungsi.
+void sendToServer(const char *event, const char *uid,
+                  bool hasDelta, float deltaG, const char *match) {
+  // Indikator lokal. Pertahankan baris ini bila transport diganti.
   playEventIndicator(event);
-  Serial.println("[TX-SIMULASI] Data sudah ditransfer ke ESP utama "
-                 "(SIMULASI; hanya Serial Monitor).");
-  Serial.printf("{\"device_id\":\"%s\",\"seq\":%lu,\"uptime_ms\":%lu,"
-                "\"event\":\"%s\",\"uid\":",
-                DEVICE_ID, static_cast<unsigned long>(++sequenceNumber),
-                static_cast<unsigned long>(millis()), event);
-  if (uid != nullptr && uid[0] != '\0') {
-    Serial.printf("\"%s\"", uid);  // UID berasal dari format hex internal.
-  } else {
-    Serial.print("null");
-  }
-  Serial.print(",\"weight_g\":");
-  if (weightAvailable()) Serial.print(weightG, 1);
-  else Serial.print("null");
-  Serial.print(",\"delta_g\":");
-  if (hasDelta && weightAvailable()) Serial.print(deltaG, 1);
-  else Serial.print("null");
-  Serial.print(",\"match\":");
-  if (match != nullptr) Serial.printf("\"%s\"", match);
-  else Serial.print("null");
-  Serial.printf(",\"stable\":%s,\"calibrated\":%s,\"tared\":%s,"
-                "\"hx711_online\":%s,\"simulated\":true,"
-                "\"delivered\":false,\"transport\":\"serial_placeholder\"}\n",
-                stable ? "true" : "false", calibrated ? "true" : "false",
-                tared ? "true" : "false", hxOnline ? "true" : "false");
+  const uint32_t seq = ++sequenceNumber;
+  char uidText[24] = "null", weightText[16] = "null", deltaText[16] = "null", matchText[16] = "null";
+  if (uid != nullptr && uid[0] != '\0') snprintf(uidText, sizeof(uidText), "\"%s\"", uid);  // Hex internal.
+  if (weightAvailable()) snprintf(weightText, sizeof(weightText), "%.1f", weightG);
+  if (hasDelta && weightAvailable()) snprintf(deltaText, sizeof(deltaText), "%.1f", deltaG);
+  if (match != nullptr) snprintf(matchText, sizeof(matchText), "\"%s\"", match);
+  char json[400];
+  snprintf(json, sizeof(json),
+           "{\"device_id\":\"%s\",\"boot_id\":\"%s\",\"seq\":%lu,\"uptime_ms\":%lu,\"event\":\"%s\","
+           "\"uid\":%s,\"weight_g\":%s,\"delta_g\":%s,\"match\":%s,\"stable\":%s,\"calibrated\":%s,"
+           "\"tared\":%s,\"hx711_online\":%s,\"simulated\":false,\"transport\":\"mqtt\"}",
+           DEVICE_ID, netBootId(), static_cast<unsigned long>(seq), static_cast<unsigned long>(millis()),
+           event, uidText, weightText, deltaText, matchText, stable ? "true" : "false",
+           calibrated ? "true" : "false", tared ? "true" : "false", hxOnline ? "true" : "false");
+  Serial.println(json);
+  // Snapshot rutin tidak diantrekan saat broker putus dan dikirim QoS 0.
+  const bool routine = strcmp(event, "TELEMETRY") == 0 || strcmp(event, "STATUS") == 0 ||
+                       strcmp(event, "PONG") == 0;
+  netPublishEvent(json, seq, !routine, routine ? 0 : 1);
 }
 
 void serviceHx711() {
@@ -330,7 +325,7 @@ void serviceHx711() {
       tared = false;  // Data sesudah putus sensor perlu nol ulang.
       resetWindow();
       rawHistoryCount = 0;
-      sendToServerPlaceholder("HX711_TIMEOUT", pending.active ? pending.uid : nullptr);
+      sendToServer("HX711_TIMEOUT", pending.active ? pending.uid : nullptr);
       pending.active = false;
       removalWait.active = false;  // Gangguan sensor membatalkan WAIT_TAG tanpa event lain.
       Serial.println("[HX711] Tidak ada sampel baru. Cek kabel; "
@@ -355,7 +350,7 @@ void serviceHx711() {
     rawHistoryCount = 0;
     hxRecoveryCount = 0;
     if (!hxSaturated) {
-      sendToServerPlaceholder("HX711_SATURATION", pending.active ? pending.uid : nullptr);
+      sendToServer("HX711_SATURATION", pending.active ? pending.uid : nullptr);
       Serial.printf("[HX711] SATURASI (raw=%ld). Cek wiring A+/A-/E+/E-/GND dan beban; "
                     "setelah pulih, TARE ulang.\n", raw);
     }
@@ -462,17 +457,19 @@ void cartRemove(const char *uid) {
 
 void cartClear(const char *reason) {
   if (cartCount == 0) return;
-  Serial.printf("[KERANJANG] %s; daftar barang dikosongkan (%u barang).\n", reason,
-                static_cast<unsigned int>(cartCount));
+  logLine("[KERANJANG] %s; daftar barang dikosongkan (%u barang).", reason,
+          static_cast<unsigned int>(cartCount));
   cartCount = 0;
 }
 
 void printCart() {
-  Serial.printf("[KERANJANG] %u barang", static_cast<unsigned int>(cartCount));
-  for (uint8_t i = 0; i < cartCount; ++i) {
-    Serial.printf("%s%s %.1f g", i == 0 ? ": " : ", ", cartItems[i].uid, cartItems[i].addedG);
+  char line[240];
+  int n = snprintf(line, sizeof(line), "[KERANJANG] %u barang", static_cast<unsigned int>(cartCount));
+  for (uint8_t i = 0; i < cartCount && n > 0 && n < static_cast<int>(sizeof(line)); ++i) {
+    n += snprintf(line + n, sizeof(line) - n, "%s%s %.1f g", i == 0 ? ": " : ", ", cartItems[i].uid,
+                  cartItems[i].addedG);
   }
-  Serial.println();
+  logLine("%s", line);
 }
 
 // Indeks barang yang berat masuknya cocok dengan penurunan deltaG (negatif).
@@ -493,13 +490,13 @@ const char *matchLabel(const char *match) {
 void sendItemRemoved(const char *uid, float deltaG, const char *match) {
   Serial.printf("\n*** [ITEM_REMOVED] UID=%s | berkurang=%.3f kg | %s | total=%.3f kg ***\n",
                 uid, -deltaG / 1000.0, matchLabel(match), weightG / 1000.0);
-  sendToServerPlaceholder("ITEM_REMOVED", uid, true, deltaG, match);
+  sendToServer("ITEM_REMOVED", uid, true, deltaG, match);
   cartRemove(uid);
 }
 
 void closeRemovalWaitUnpaired() {
   removalWait.active = false;
-  sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED", nullptr, true, removalWait.dropG);
+  sendToServer("WEIGHT_CHANGED_UNPAIRED", nullptr, true, removalWait.dropG);
 }
 
 // Berat turun tanpa scan: satu kandidat = keluar otomatis, beberapa = minta scan, nol = unpaired.
@@ -519,7 +516,7 @@ void handleDrop(float deltaG) {
     removalWait.startedMs = millis();
     removalWait.candidateCount = count;
     memcpy(removalWait.candidates, found, count);
-    sendToServerPlaceholder("REMOVAL_SCAN_NEEDED", nullptr, true, deltaG);
+    sendToServer("REMOVAL_SCAN_NEEDED", nullptr, true, deltaG);
     Serial.printf("[RFID] Berat turun %.1f g; cocok dengan %u barang:", -deltaG,
                   static_cast<unsigned int>(count));
     for (uint8_t i = 0; i < count; ++i) {
@@ -528,7 +525,7 @@ void handleDrop(float deltaG) {
     }
     Serial.println(". Scan barang yang barusan diangkat dalam 10 detik.");
   } else {
-    sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED", nullptr, true, deltaG);
+    sendToServer("WEIGHT_CHANGED_UNPAIRED", nullptr, true, deltaG);
   }
 }
 
@@ -563,7 +560,7 @@ void serviceWeightEvents() {
   const uint32_t now = millis();
   if (pending.active &&
       static_cast<uint32_t>(now - pending.scannedAtMs) >= TAG_TIMEOUT_MS) {
-    sendToServerPlaceholder("TAG_TIMEOUT", pending.uid);
+    sendToServer("TAG_TIMEOUT", pending.uid);
     pending.active = false;
     Serial.println("[RFID] Waktu habis; tidak ada perubahan berat stabil yang cocok.");
   }
@@ -602,7 +599,7 @@ void serviceWeightEvents() {
     if (delta > 0) {
       Serial.printf("\n*** [ITEM_ADDED] UID=%s | bertambah=%.3f kg | total=%.3f kg ***\n",
                     pending.uid, delta / 1000.0, weightG / 1000.0);
-      sendToServerPlaceholder("ITEM_ADDED", pending.uid, true, delta, "scan_before");
+      sendToServer("ITEM_ADDED", pending.uid, true, delta, "scan_before");
       cartAdd(pending.uid, delta);
     } else {
       sendItemRemoved(pending.uid, delta, "scan_before");
@@ -612,7 +609,7 @@ void serviceWeightEvents() {
     // Perubahan baru menutup penurunan sebelumnya yang belum discan.
     if (removalWait.active) closeRemovalWaitUnpaired();
     if (delta < 0) handleDrop(delta);
-    else sendToServerPlaceholder("WEIGHT_CHANGED_UNPAIRED", nullptr, true, delta);
+    else sendToServer("WEIGHT_CHANGED_UNPAIRED", nullptr, true, delta);
   }
   baselineG = weightG;  // Perubahan ini hanya dilaporkan sekali.
 }
@@ -669,7 +666,7 @@ bool checkRfidReader(bool verbose) {
 void reinitRfid() {
   rfid.PCD_Init();
   const bool ok = checkRfidReader(true);
-  if (rfidOnline && !ok) sendToServerPlaceholder("RFID_OFFLINE");
+  if (rfidOnline && !ok) sendToServer("RFID_OFFLINE");
   rfidOnline = ok;
   lastRfidHealthMs = millis();
 }
@@ -683,7 +680,7 @@ void serviceRfidHealth() {
   if (!checkRfidReader(false)) {
     if (rfidOnline) {
       rfidOnline = false;
-      sendToServerPlaceholder("RFID_OFFLINE");
+      sendToServer("RFID_OFFLINE");
       Serial.println("[RFID] RC522 tidak merespons. Cek kabel; reader diinisialisasi "
                      "ulang otomatis saat tersambung lagi.");
     }
@@ -735,11 +732,12 @@ void serviceRfid() {
       static_cast<uint32_t>(now - lastUidMs) < RFID_COOLDOWN_MS) return;
   strcpy(lastUid, uid);
   lastUidMs = now;
-  Serial.printf("\n*** [RFID TERBACA] UID=%s ***\n", uid);
+  Serial.println();
+  logLine("*** [RFID TERBACA] UID=%s ***", uid);
 
   // Validasi sebelum RFID_BUSY/RFID_SCAN: UID tidak valid tidak pernah dipasangkan dengan berat.
   if (problem != nullptr) {
-    sendToServerPlaceholder("RFID_INVALID", uid);
+    sendToServer("RFID_INVALID", uid);
     Serial.printf("[RFID] UID ditolak: %s.\n", problem);
     return;
   }
@@ -753,12 +751,12 @@ void serviceRfid() {
   }
 
   if (pending.active) {
-    sendToServerPlaceholder("RFID_BUSY", uid);
+    sendToServer("RFID_BUSY", uid);
     Serial.println("[RFID] Selesaikan scan sebelumnya; tag baru tidak menggantinya.");
     return;
   }
   if (!weightAvailable() || !stable || !baselineValid) {
-    sendToServerPlaceholder("RFID_SCAN_UNVERIFIED", uid);
+    sendToServer("RFID_SCAN_UNVERIFIED", uid);
     Serial.println("[RFID] UID terbaca. Tunggu kalibrasi, TARE, dan berat stabil; "
                    "angkat tag lalu scan ulang.");
     return;
@@ -767,7 +765,7 @@ void serviceRfid() {
   pending.referenceG = weightG;
   pending.scannedAtMs = now;
   pending.active = true;
-  sendToServerPlaceholder("RFID_SCAN", uid);
+  sendToServer("RFID_SCAN", uid);
   Serial.println("[RFID] Masukkan/keluarkan barang dalam 10 detik; satu barang saja.");
 }
 
@@ -776,6 +774,7 @@ void printHelp() {
                  "C kalibrasi | X batal | R cek RFID");
   Serial.println("Alias: HELP, STATUS, TARE, RFID; CAL <gram> = kalibrasi cara lama (T dulu saat kosong).");
   Serial.println("RX simulasi ESP utama: RX PING | RX S | RX T");
+  Serial.println("Jaringan: NET status; Wi-Fi dan akun broker diisi dari Pengaturan dashboard (WIFI/MQTT, hex).");
   Serial.println("Kalibrasi C: kosongkan platform, tunggu tik; taruh beban acuan, tunggu 2 tik; "
                  "ketik massanya dalam gram.");
   Serial.println("Tombol GPIO25: klik = TARE (platform kosong); tahan 2 detik = kalibrasi C.");
@@ -799,7 +798,7 @@ bool tryTare() {
   cartClear("TARE");
   resetWindow();
   Serial.printf("\n*** [TARE OK] Offset=%.0f counts. Tunggu pembacaan stabil lagi. ***\n", rawOffset);
-  sendToServerPlaceholder("TARE_OK");
+  sendToServer("TARE_OK");
   return true;
 }
 
@@ -820,9 +819,9 @@ void applyCalibration(float factor) {
     saved = preferences.putFloat("factor", scaleFactor) == sizeof(float);
   }
   resetWindow();
-  Serial.printf("\n*** [CAL OK] Faktor=%.6f counts/g; tersimpan=%s ***\n",
-                scaleFactor, saved ? "ya" : "tidak (RAM saja)");
-  sendToServerPlaceholder("CALIBRATION_OK");
+  Serial.println();
+  logLine("*** [CAL OK] Faktor=%.6f counts/g; tersimpan=%s ***", scaleFactor, saved ? "ya" : "tidak (RAM saja)");
+  sendToServer("CALIBRATION_OK");
 }
 
 // Kalibrasi cara lama: CAL <gram> setelah TARE di platform kosong.
@@ -889,7 +888,7 @@ bool startCalWizard() {
   calEnterStep(CAL_EMPTY);
   Serial.println("\n*** [CAL] Langkah 1/3: kosongkan platform, lepas tangan, tunggu diam. "
                  "X = batal. ***");
-  sendToServerPlaceholder("CAL_STARTED");
+  sendToServer("CAL_STARTED");
   return true;
 }
 
@@ -910,7 +909,7 @@ void abortCalWizard(const char *reason, bool restore) {
   stabilityTimerRunning = false;
   baselineValid = false;  // Berat acuan disusun ulang tanpa event.
   Serial.printf("\n*** [CAL] Dibatalkan: %s. Faktor lama tetap dipakai. ***\n", reason);
-  sendToServerPlaceholder("CAL_ABORTED");
+  sendToServer("CAL_ABORTED");
 }
 
 void handleCalMass(const char *text) {
@@ -946,7 +945,7 @@ void serviceCalWizard() {
     calEnterStep(CAL_LOAD);
     Serial.printf("\n*** [CAL] Langkah 2/3: nol=%.0f counts. Taruh beban acuan, lepas tangan, "
                   "tunggu diam. ***\n", cal.zeroRaw);
-    sendToServerPlaceholder("CAL_ZERO_OK");
+    sendToServer("CAL_ZERO_OK");
     cartClear("Nol wizard kalibrasi");
   } else if (cal.step == CAL_LOAD) {
     const bool loaded = fabs(rawMean - cal.zeroRaw) >= fmax(10.0 * rawRange, CAL_LOAD_MIN_COUNTS);
@@ -956,7 +955,7 @@ void serviceCalWizard() {
     calEnterStep(CAL_MASS);
     Serial.printf("\n*** [CAL] Langkah 3/3: beban=%.0f counts. Ketik massa beban acuan "
                   "dalam gram, contoh: 500 ***\n", cal.loadRaw);
-    sendToServerPlaceholder("CAL_LOAD_OK");
+    sendToServer("CAL_LOAD_OK");
   }
 }
 
@@ -991,15 +990,16 @@ void serviceTareButton() {
 
 // command sudah dipangkas dan berhuruf besar (serviceSerial).
 void handleCommand(char *command, bool fromServer) {
+  if (netHandleCommand(command, fromServer)) return;  // WIFI, MQTT, NET (hanya dari Serial lokal).
   const auto is = [command](const char *name) { return strcmp(command, name) == 0; };
   const bool isTare = is("T") || is("TARE");
   const bool isWizard = is("C");
   const bool isOldCal = strncmp(command, "CAL ", 4) == 0;
   if (is("S") || is("STATUS") || is("GET_STATUS")) {
-    sendToServerPlaceholder("STATUS");
+    sendToServer("STATUS");
     printCart();
   } else if (is("PING")) {
-    sendToServerPlaceholder("PONG");
+    sendToServer("PONG");
   } else if ((is("H") || is("HELP")) && !fromServer) {
     printHelp();
   } else if ((is("R") || is("RFID")) && !fromServer) {
@@ -1028,6 +1028,9 @@ void handleCommand(char *command, bool fromServer) {
 }
 
 // Boundary RX. Untuk sekarang sumbernya keyboard Serial Monitor.
+// Perintah dari topik MQTT cmd: aturan sama dengan RX (hanya T, S, PING dan aliasnya).
+void onNetCommand(char *command) { handleCommand(command, true); }
+
 void receiveFromServerPlaceholder(char *command) {
   Serial.printf("[RX-SIMULASI] Perintah ESP utama: %s (input Serial Monitor).\n",
                 command);
@@ -1035,8 +1038,8 @@ void receiveFromServerPlaceholder(char *command) {
 }
 
 void serviceSerial() {
-  static char buffer[64] = {};
-  static uint8_t length = 0;
+  static char buffer[256] = {};  // Perintah WIFI/MQTT berisi argumen hex panjang.
+  static uint16_t length = 0;
   static bool discardLine = false;
   uint8_t budget = 32;  // Input panjang tidak mengambil seluruh waktu loop.
   while (Serial.available() && budget > 0) {
@@ -1075,24 +1078,26 @@ void servicePeriodicOutput() {
   const uint32_t now = millis();
   if (static_cast<uint32_t>(now - lastLogMs) >= LOG_INTERVAL_MS) {
     lastLogMs = now;
+    char head[48], weightPart[64];
     if (sampleCount > 0) {
-      Serial.printf("[SENSOR] raw=%.0f, sampel=%u/%u, ", rawMean,
-                    static_cast<unsigned int>(sampleCount),
-                    static_cast<unsigned int>(WINDOW_SIZE));
+      snprintf(head, sizeof(head), "raw=%.0f, sampel=%u/%u", rawMean,
+               static_cast<unsigned int>(sampleCount), static_cast<unsigned int>(WINDOW_SIZE));
     } else {
-      Serial.print("[SENSOR] menunggu sampel, ");
+      snprintf(head, sizeof(head), "menunggu sampel");
     }
     if (weightAvailable()) {
-      Serial.printf("berat=%.3f kg, noise_pp=%.3f kg, ",
-                    weightG / 1000.0, rawRange / fabs(scaleFactor) / 1000.0);
+      snprintf(weightPart, sizeof(weightPart), "berat=%.3f kg, noise_pp=%.3f kg",
+               weightG / 1000.0, rawRange / fabs(scaleFactor) / 1000.0);
+    } else {
+      snprintf(weightPart, sizeof(weightPart), "berat=belum valid");
     }
-    else Serial.print("berat=belum valid, ");
-    Serial.printf("stabil=%s, scan_pending=%s\n", stable ? "ya" : "tidak",
-                  pending.active ? "ya" : "tidak");
+    // Juga dikirim ke topik MQTT log agar dashboard lewat bridge --mqtt mendapat grafik raw/noise.
+    logLine("[SENSOR] %s, %s, stabil=%s, scan_pending=%s", head, weightPart, stable ? "ya" : "tidak",
+            pending.active ? "ya" : "tidak");
   }
   if (static_cast<uint32_t>(now - lastTxMs) >= TX_INTERVAL_MS) {
     lastTxMs = now;
-    sendToServerPlaceholder("TELEMETRY");
+    sendToServer("TELEMETRY");
   }
 }
 
@@ -1113,7 +1118,8 @@ void setup() {
   }
   delay(300);
   Serial.println("\nSMART MARKET - RC522 + HX711 - satu ESP32");
-  Serial.println("Seluruh TX/RX server pada versi ini adalah SIMULASI.");
+  Serial.println("TX: Serial + MQTT lewat Wi-Fi. RX: topik MQTT cmd, atau RX ... di Serial (simulasi).");
+  netSetup(DEVICE_ID);
   preferencesReady = preferences.begin("trolley_sensor", false);
   if (preferencesReady) scaleFactor = preferences.getFloat("factor", 0.0f);
   calibrated = isfinite(scaleFactor) && fabs(scaleFactor) >= 0.000001f;
@@ -1139,6 +1145,7 @@ void loop() {
   serviceCalWizard();     // Wizard kalibrasi memakai jendela sampel terbaru.
   serviceWeightEvents();  // Laporkan perubahan lama sebelum menerima scan baru.
   serviceSerial();
+  netService(onNetCommand);
   serviceTareButton();
   serviceRfidHealth();
   serviceRfid();
