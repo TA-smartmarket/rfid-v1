@@ -8,7 +8,7 @@ python test/host/run.py
 
 Runner mengompilasi `src/main.cpp` yang sebenarnya dengan pengganti API Arduino,
 HX711, MFRC522, SPI, dan Preferences. Daftar skenario ada di variabel `scenarios`
-pada `run.py` (39 skenario per 12 Desember 2026). Setiap skenario berjalan di proses baru.
+pada `run.py` (44 skenario per 12 Desember 2026). Setiap skenario berjalan di proses baru.
 Semua file hasil kompilasi dibuat di direktori sementara dan dibersihkan otomatis.
 Output JSON diperiksa agar tetap valid serta berlabel simulasi dan belum terkirim.
 
@@ -59,3 +59,5 @@ Barang keluar (12 Desember 2026):
 - `wait_tag_scan`, `wait_tag_other_uid`, `wait_tag_timeout`, `wait_tag_weight_change`,
   `wait_tag_guards`: `REMOVAL_SCAN_NEEDED` dengan dua kandidat, scan susulan, penutupan sebagai
   `WEIGHT_CHANGED_UNPAIRED`, TARE/wizard ditolak, drift berhenti, dan gangguan HX711.
+
+Wi-Fi dan MQTT (`net_*`, mock Wi-Fi, esp-mqtt, NVS): tanpa konfigurasi, perintah `WIFI`/`MQTT`/`NET` (hex, maksimal 3 jaringan, password tidak dicetak, ditolak dari `RX`), sambung Wi-Fi + broker (URI, akun, LWT, subscribe `cmd`, status retained), topik dan QoS `event`/`log`, ACK `Terkirim seq`, antrean offline 50 dengan urutan terjaga, dan perintah dari topik `cmd`.

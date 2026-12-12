@@ -81,6 +81,15 @@ node bridge.mjs --demo --nodered https://103-155-224-184.sslip.io    # tanpa har
 | `https://103-155-224-184.sslip.io/dashboard/sensor` | Dashboard (FlowFuse Dashboard 2.0): berat live, status sensor, isi troli (UID, berat, jam masuk), grafik berat 5 menit, log 50 event terakhir. Tanpa login |
 | `https://103-155-224-184.sslip.io/` | Editor flow, login dengan akun Node-RED tim. Flow ada di tab `Smart Market · Sensor` |
 
+### MQTT (sejak 12 Desember 2026)
+
+Firmware mem-publish langsung ke broker tim lewat Wi-Fi; kontraknya di [`docs/mqtt.md`](../docs/mqtt.md).
+
+- **Isi Wi-Fi dan akun broker:** dashboard → Pengaturan → *Wi-Fi ESP32* dan *Akun broker MQTT* (sumber Serial). Perintah dikirim dalam hex, disimpan di NVS ESP32, dan disensor di konsol serta log disk (`WIFI ADD "ssid" ••••`). Chip `wifi`/`mqtt` di kartu troli membaca log `[WIFI]`/`[MQTT]`.
+- **Dashboard tanpa kabel:** `MQTT_USER=… MQTT_PASS=… node bridge.mjs --mqtt` (atau `mqtt.local.json` berisi `{"user","pass"}`, diabaikan git), lalu `http://localhost:8787/?ws=auto`. Bridge mengubah topik `event`/`log`/`status` menjadi baris Serial, membuang duplikat (`boot_id`, `seq`), mengirim `T`/`S`/`PING` ke topik `cmd`, menulis log disk sendiri, dan menyediakan `/api/log` untuk Sesi Uji.
+- **Node-RED:** flow kini juga berlangganan `smartmarket/trolley/+/+` lewat node MQTT In (broker TLS 8883). Deploy dengan `NR_MQTT_USER`/`NR_MQTT_PASS` agar akun broker tidak masuk file flow. Endpoint HTTP lama tetap ada sebagai cadangan; duplikat dibuang.
+- Jaringan kampus menutup port 8883; uji dari hotspot.
+
 Node-RED tim pindah ke alamat di atas pada 12 Desember 2026 (sebelumnya
 `nodered.103-155-224-184.sslip.io`). Apakah flow sudah terpasang di alamat baru belum diketahui.
 Pada hari itu sertifikat HTTPS kedua alamat gagal diverifikasi dari laptop pemilik (curl dan

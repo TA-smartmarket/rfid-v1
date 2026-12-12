@@ -15,13 +15,13 @@ Satu **ESP32 sensor** membaca UID tag melalui RC522 serta berat melalui HX711. H
 | Kalibrasi dan nol berat | Wizard kalibrasi `C` (bagian 3.1), `T`/`TARE`, `CAL <gram>`, dan tombol GPIO25 |
 | Filter berat | Median-3 pembuang glitch, rata-rata 10 sampel, pemeriksaan kestabilan, kompensasi drift lambat, dan auto-zero |
 | Pemasangan UID dengan perubahan berat | Masuk: scan lalu kenaikan berat. Keluar: penurunan berat dicocokkan dengan daftar barang di troli (berat cocok); scan susulan bila ambigu (bagian 3.2) |
-| TX ke ESP utama | Cetak payload JSON dan pesan transfer simulasi |
-| RX dari ESP utama | Ketik `RX ...` melalui Serial Monitor |
+| TX | Cetak payload JSON ke Serial dan kirim ke broker MQTT tim lewat Wi-Fi (`src/net.cpp`, bagian 6) |
+| RX | Topik MQTT `cmd` (`T`, `S`, `PING`), atau `RX ...` di Serial Monitor (simulasi) |
 | Tampilan isi troli | Dashboard web 3D `web/` lewat Web Serial, demo, atau bridge WebSocket; dashboard Node-RED lewat bridge `--nodered` (lihat `web/README.md`) |
 | Nama produk, harga | Di luar lingkup node sensor (master produk dikelola anggota tim lain). Untuk uji, dashboard hanya memakai katalog lokal di browser |
 | Database, backend, ESP utama | Tahap selanjutnya |
 
-Kode tidak menggunakan Wi-Fi, ESP-NOW, MQTT, HTTP, atau UART antarkedua ESP. Nilai `simulated: true` dan `delivered: false` pada payload menunjukkan status sebenarnya. Tidak ada ACK asli dari server.
+Sejak 12 Desember 2026 node memakai Wi-Fi dan MQTT (keputusan tim, menggantikan rencana UART ke ESP32-S3). Payload berisi `simulated: false` dan `transport: "mqtt"`; bukti sampai di broker adalah ACK QoS 1 yang dicatat sebagai log `[MQTT] Terkirim seq=N`, bukan field di payload. Kontrak topik untuk tim ada di [`mqtt.md`](mqtt.md).
 
 ## 2. Struktur program
 
@@ -147,9 +147,8 @@ Setelah barang 250 g dimasukkan dan pembacaan stabil:
   "calibrated": true,
   "tared": true,
   "hx711_online": true,
-  "simulated": true,
-  "delivered": false,
-  "transport": "serial_placeholder"
+  "simulated": false,
+  "transport": "mqtt"
 }
 ```
 
@@ -166,8 +165,9 @@ Setelah barang 250 g dimasukkan dan pembacaan stabil:
 | `stable` | Jendela sampel memenuhi ambang dan waktu kestabilan |
 | `calibrated` / `tared` | Status faktor kalibrasi dan nol platform |
 | `hx711_online` | Sampel HX711 masih diterima menurut timeout program |
-| `simulated` / `delivered` | `true` / `false` selama placeholder |
-| `transport` | `serial_placeholder` pada versi ini |
+| `boot_id` | 8 karakter hex acak per boot. Konsumen membuang duplikat dengan (`boot_id`, `seq`); `boot_id` berubah = restart |
+| `simulated` | `false` sejak transport MQTT; log lama berisi `true` |
+| `transport` | `mqtt`; log lama berisi `serial_placeholder`. Field `delivered` dihapus 12 Desember 2026 |
 
 | Event | Arti |
 | --- | --- |
@@ -261,26 +261,16 @@ jika |berat_g| <= 10 g dan |baseline_g| <= 10 g:
 - Dua sampel glitch berturut-turut tidak dapat dibuang oleh median-3.
 - Filter tidak memperbaiki penyebab fisik drift. Lindungi load cell dari aliran udara dan pastikan pemasangan mekanik kokoh.
 
-## 6. Transport ke ESP32 koordinator
+## 6. Transport: Wi-Fi dan MQTT
 
-Versi ini belum mengirim apa pun ke ESP lain. `sendToServerPlaceholder()` hanya mencetak ke Serial (`simulated: true`, `delivered: false`, `transport: "serial_placeholder"`), dan `receiveFromServerPlaceholder()` menerima perintah `RX ...` yang diketik di Serial Monitor.
+Spec: `docs/superpowers/specs/2026-12-12-mqtt-wifi-design.md`. Kontrak topik untuk tim: [`mqtt.md`](mqtt.md). Belum diuji dengan broker asli.
 
-**Jalur final (blueprint tim):** ESP32 sensor → UART dua arah → ESP32-S3 koordinator → backend. MQTT tidak dipakai, baik di jalur final maupun di jalur uji. Rincian berikut masih rekomendasi dan belum diimplementasikan:
+- **`src/net.cpp`** menangani Wi-Fi dan esp-mqtt (bawaan core ESP32 2.0.17). Wi-Fi tidak memblokir loop: pindai async, sambung ke jaringan tersimpan dengan sinyal terkuat, coba ulang tiap 10 detik. esp-mqtt berjalan di task sendiri ke `mqtts://103-155-224-184.sslip.io:8883`, memverifikasi sertifikat dengan bundel CA bawaan, dan memasang LWT di topik `status`. Handler esp-mqtt hanya mengantrekan event; pemrosesan terjadi di loop.
+- **`sendToServer()`** memanggil `playEventIndicator()` lebih dulu, mencetak JSON ke Serial, lalu `netPublishEvent()` (`esp_mqtt_client_enqueue`, tidak memblokir). Saat broker putus, event selain TELEMETRY/STATUS/PONG disimpan di antrean RAM (maksimal 50; yang tertua dibuang dengan log) dan dikirim berurutan setelah tersambung.
+- **`logLine()`** mencetak baris log dan mengirimnya ke topik `log` (QoS 0): `[SENSOR]`, `[CAL OK]`, `[RFID TERBACA]`, `[KERANJANG]`, `[WIFI]`, `[MQTT]`.
+- **Topik `cmd`** diproses sama dengan `RX`: hanya `T`, `S`, `PING` beserta aliasnya.
+- **Konfigurasi** disimpan di NVS namespace `trolley_net`, diisi dari Pengaturan dashboard. Perintah Serial lokal (argumen hex UTF-8): `WIFI ADD <ssid> <pass>` (maksimal 3 jaringan), `WIFI DEL <ssid>`, `WIFI LIST`, `MQTT USER <user> <pass>`, `MQTT HOST <host> <port>`, `NET`. Perintah ini ditolak lewat `RX` dan topik `cmd`; password tidak pernah dicetak.
+- **Log status:** `[WIFI] Terhubung "<ssid>" IP <ip> RSSI <n> dBm`, `[WIFI] Putus dari …`, `[MQTT] Terhubung ke …`, `[MQTT] Putus …`, `[MQTT] Terkirim seq=N`, `[MQTT] Mengirim N payload dari antrean`.
+- **Batasan:** kredensial di NVS tanpa enkripsi; mode TLS tanpa verifikasi tidak tersedia (`CONFIG_ESP_TLS_INSECURE` mati di core); jaringan kampus menutup 8883. Pengaruh Wi-Fi terhadap noise HX711 belum diukur.
 
-- UART0 tetap untuk upload dan log; tautan ke koordinator memakai UART2, 115200 8N1.
-- TX dan RX disilang, dengan GND bersama.
-- Satu baris JSON diakhiri LF untuk setiap event, tanpa baris log yang tercampur.
-- Nomor urut atau ID event, ditambah identitas sesi boot, agar koordinator dapat membuang duplikat setelah retry atau restart.
-
-**Jalur uji sekarang:** ESP32 → Serial USB → `web/tools/bridge/bridge.mjs` di laptop → dashboard web (WebSocket) dan Node-RED tim (HTTP POST). Jalur ini hanya untuk monitoring uji. POST HTTP tidak idempoten, sehingga batch yang dikirim ulang oleh bridge dapat tercatat ganda selama belum ada ID event dan sesi boot.
-
-### 6.1 Mengganti placeholder
-
-Pertahankan alur pembacaan dan pisahkan dua batas komunikasi yang sudah ada:
-
-1. **`sendToServerPlaceholder(...)`**: ganti pencetakan transfer simulasi dengan penyusunan payload dan pengiriman lewat UART ke koordinator. Pertahankan pemanggilan `playEventIndicator()` di awal fungsi agar indikator lokal tetap berbunyi. Kembalikan status terkirim atau tunggu ACK sesuai protokol; ubah `delivered` hanya setelah ada bukti penerimaan yang didefinisikan.
-2. **`receiveFromServerPlaceholder(...)`**: ganti sumber perintah keyboard dengan data dari ESP utama. Jika memakai callback/task komunikasi, masukkan perintah ke antrean dan jalankan perubahan sensor pada loop ini.
-
-ESP utama nantinya dapat menerima UID dan delta berat, mencari nama/harga, memperbarui keranjang, serta meneruskan data ke backend. `RFID_SCAN` belum boleh langsung menambah produk; gunakan event perubahan yang valid sesuai aturan verifikasi sistem.
-
-Untuk tahap produksi, tambahkan identitas sesi boot agar `seq` yang mulai ulang tidak dianggap duplikat, ACK dan retry, rekonsiliasi isi keranjang, serta validasi berat produk. Penamaan ESP utama sebagai server tidak berarti protokol transfer sudah diaktifkan pada kode ini.
+Jalur uji lama (Serial USB → `bridge.mjs` → dashboard dan Node-RED HTTP) tetap tersedia. `bridge.mjs --mqtt` membaca broker untuk dashboard tanpa kabel.

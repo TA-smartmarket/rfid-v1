@@ -17,9 +17,9 @@ Diperbarui 12 Desember 2026.
 
 | Komponen | Status | Tanggal | Bukti dan catatan |
 | --- | --- | --- | --- |
-| Build firmware `esp32doit-devkit-v1` | Build berhasil | 12 Des 2026 | `pio run`: RAM 7,0%, flash 24,1% (setelah daftar barang dan `WAIT_TAG`) |
-| Tes host firmware | Lulus tes host | 12 Des 2026 | `python test/host/run.py`: 39 skenario lulus, termasuk 11 skenario barang keluar |
-| Unit test web | Lulus unit test | 12 Des 2026 | `cd web && npm test`: 224 tes lulus, termasuk flow Node-RED, simulator dengan aturan keluar baru, dan kartu label |
+| Build firmware `esp32doit-devkit-v1` | Build berhasil | 12 Des 2026 | `pio run`: RAM 21,3%, flash 75,7% (setelah Wi-Fi + esp-mqtt + TLS; sebelumnya 7,0%/24,1%) |
+| Tes host firmware | Lulus tes host | 12 Des 2026 | `python test/host/run.py`: 44 skenario lulus, termasuk 11 barang keluar dan 5 Wi-Fi/MQTT |
+| Unit test web | Lulus unit test | 12 Des 2026 | `cd web && npm test`: 233 tes lulus, termasuk flow Node-RED (HTTP dan MQTT), adaptor `bridge --mqtt`, form jaringan, dan sensor password |
 | Barang masuk: scan lalu taruh (pin HX711 GPIO32/33) | Diuji di hardware | 12 Des 2026 | Sesi `ens2` (jurnal 3.3 no. 1): tiga `ITEM_ADDED` (+85,4 g, +135,0 g, +373,0 g) dengan UID yang benar |
 | Barang keluar dengan berat cocok, `REMOVAL_SCAN_NEEDED`/`WAIT_TAG`, scan konfirmasi, field `match` | Lulus tes host dan Playwright (mode demo); belum diuji di hardware | 12 Des 2026 | Spec `docs/superpowers/specs/2026-12-12-keluar-otomatis-berat-cocok-design.md`. Firmware sebelum perubahan ini menghasilkan `WEIGHT_CHANGED_UNPAIRED` untuk barang yang keluar tanpa scan (jurnal 3.3 no. 2). Toleransi 10 g belum diuji dengan barang berat; jalankan uji bagian 2 baris "Barang keluar" sampai "Barang berat" |
 | RC522: baca UID | Diuji di hardware | 26–27 Okt 2026 | Jurnal 3.1 no. 2, `VersionReg=0xB2`. Pustaka MFRC522 1.4.12 tidak memetakan 0xB2 (FM17522 = 0x88), jadi identitas chip belum diketahui; sebut "modul kompatibel RC522". Jarak baca belum diukur. 11 Des siang: `VersionReg=0xEE` dan tes tulis-baca SPI gagal (jurnal 3.2 no. 8); sore: dilaporkan pemilik normal lagi, log belum diperiksa. 12 Des (sesi `ens3`): `VersionReg=0x82`, tes tulis-baca SPI OK, UID terbaca normal; penyebab nilai berbeda dari 0xB2 belum diketahui |
@@ -33,7 +33,7 @@ Diperbarui 12 Desember 2026.
 | LED GPIO27 + buzzer GPIO13 | Lulus tes host; belum diuji di hardware | 11 Des 2026 | Jenis buzzer (aktif/pasif) belum dikonfirmasi; PWM 2 kHz membunyikan keduanya |
 | Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard | Lulus tes host; dilaporkan pemilik berjalan di alat | 11 Des 2026 | Skenario `tare_button`, `cal_button`. Belum ada log sebagai bukti |
 | Wizard kalibrasi `C`, event `CAL_*`, perintah inisial dan huruf kecil | Lulus tes host; dilaporkan pemilik berjalan di alat | 11 Des 2026 | Skenario `cal_wizard*`, `command_aliases`. Belum ada log sebagai bukti; ambang `CAL_RAW_QUIET_COUNTS` (2.500) dan `CAL_LOAD_MIN_COUNTS` (25.000) belum dinilai dengan data nyata |
-| TX/RX ke ESP32-S3 koordinator (UART) | Belum diimplementasikan | — | Masih placeholder Serial ([`firmware.md`](firmware.md) bagian 6) |
+| TX/RX lewat Wi-Fi + MQTT ke broker tim | Lulus tes host dan unit test; belum diuji di hardware maupun broker asli | 12 Des 2026 | Menggantikan rencana UART ke ESP32-S3 (keputusan tim). Port 8883 tidak terjangkau dari jaringan kampus pada 12 Des; uji dari hotspot. Kontrak: [`mqtt.md`](mqtt.md) |
 | Log disk, jurnal Sesi Uji, dan laporan bug (`logs/`) | Lulus Playwright (mode demo); belum dengan ESP32 fisik | 11 Des 2026 | 56/56 pemeriksaan pada dua halaman, 1366 px dan 390 px, dengan `?demo=1&log=1` |
 | Konsol ringkas dan panel wizard web | Lulus Playwright (mode demo) | 11 Des 2026 | 66/66 pemeriksaan pada `index.html` dan `monitor.html`, 1366 px dan 390 px, tanpa error console. Belum dengan ESP32 fisik |
 | Dashboard web `index.html` dan `monitor.html` | Lulus Playwright (mode demo); Web Serial dengan ESP32 dipakai pemilik | 12 Des 2026 | Sesi `ens2` direkam lewat Web Serial dan log disk. Banner minta scan, katalog lokal saja (tanpa `catalog.json`), dan kartu label yang dapat digeser lulus Playwright mode demo; belum dengan ESP32. Ekspor CSV di Excel (T12) belum dicek |
@@ -69,6 +69,11 @@ Diperbarui 12 Desember 2026.
 | Wizard kalibrasi | Platform kosong, `C`; tunggu tik; taruh beban acuan terukur; tunggu 2 tik; ketik massanya | Urutan `CAL_STARTED`, `CAL_ZERO_OK`, `CAL_LOAD_OK`, `CALIBRATION_OK`; berat mendekati massa acuan tanpa TARE ulang; mengangkat beban tidak memicu `WEIGHT_CHANGED_UNPAIRED`. Catat apakah ambang 2.500/25.000 counts cocok dengan noise nyata |
 | Wizard batal | `C`, lalu `X`; ulangi dan diamkan 60 detik di langkah 2 | `CAL_ABORTED` dan 3 bip cepat; berat kembali valid dengan faktor lama |
 | Perintah inisial | Ketik `s`, `t`, `rx t`, `h` | Sama dengan `STATUS`, `TARE`, `RX TARE`, `HELP` |
+| Wi-Fi dan broker | Dari hotspot: isi Wi-Fi dan akun broker di Pengaturan dashboard, lalu `NET` | `[WIFI] Terhubung …`, `[MQTT] Terhubung …`; payload berisi `"transport":"mqtt"` |
+| Data sampai broker | `mosquitto_sub` atau Node-RED, lalu scan dan masukkan barang | Event `ITEM_ADDED` di topik `event`; log `[MQTT] Terkirim seq=N` |
+| Antrean offline | Matikan hotspot, masukkan/keluarkan barang, nyalakan lagi | Event tersimpan lalu terkirim berurutan; tidak ada duplikat di dashboard/Node-RED |
+| LWT dan perintah | Cabut daya ESP32; kirim `S` ke topik `cmd` setelah menyala | Topik `status` menjadi `offline`; `S` menghasilkan payload `STATUS` |
+| Noise HX711 dan Wi-Fi | Bandingkan noise kosong dengan Wi-Fi aktif dan tanpa jaringan tersimpan | Catat selisih noise; tentukan apakah catu/filter perlu diperbaiki |
 
 Jika HX711 tidak memberikan sampel, berat dibuat tidak valid dan pending scan dibatalkan. Setelah koneksi sensor pulih, kosongkan platform dan lakukan TARE ulang. Deteksi timeout ini tidak membuktikan bahwa seluruh kerusakan sensor akan terdeteksi; misalnya, nilai raw yang salah tetapi terus berubah tetap perlu diperiksa lewat uji massa.
 

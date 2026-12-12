@@ -196,6 +196,8 @@ Huruf besar dan kecil diperlakukan sama (`t` = `T`, `rx t` = `RX T`). Nama panja
 | `R` | `RFID` | Menginisialisasi ulang RC522 dan mencetak hasil validasi: chip, tes tulis-baca SPI, antena, gain | Tidak |
 | `CAL <gram>` | — | Kalibrasi cara lama setelah `T` (bagian 4.2) | Tidak |
 | `PING` | — | Mencetak payload `PONG` | Ya (`RX PING`) |
+| `NET` | — | Status Wi-Fi (SSID, IP, RSSI) dan MQTT (host, user, antrean) | Tidak |
+| `WIFI ADD/DEL/LIST`, `MQTT USER/HOST` | — | Simpan/hapus/daftar jaringan Wi-Fi (maksimal 3) dan akun/host broker di NVS. Argumen hex; dikirim form Pengaturan dashboard, bukan diketik manual. Password tidak pernah dicetak | Tidak |
 | Tombol GPIO25 | — | Klik pendek = TARE; tahan 2 detik = wizard kalibrasi (bagian 2.5) | — |
 
 `RX` adalah awalan simulasi perintah dari ESP utama, bukan data yang benar-benar diterima lewat radio. Perintah yang terlalu panjang dibuang sebagai satu baris; parser tidak mengeksekusi potongan akhirnya. `T`, `C`, dan `CAL` ditolak selama masih ada scan menunggu perubahan berat atau firmware menunggu scan barang keluar (`WAIT_TAG`, setelah `REMOVAL_SCAN_NEEDED`). Selama wizard berjalan, hanya `H`, `S`, `R`, `X`, `PING`, dan angka massa (langkah 3) yang dilayani.
