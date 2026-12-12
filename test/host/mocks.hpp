@@ -167,7 +167,7 @@ typedef esp_mqtt_event_t *esp_mqtt_event_handle_t;
 struct MqttPub { std::string topic, data; int qos, retain; };
 struct MqttMock {
   esp_mqtt_client client{1};
-  bool inited = false, started = false, enqueueOk = true, bundle = false;
+  bool inited = false, started = false, enqueueOk = true, publishOk = true, bundle = false;
   std::string uri, user, pass, clientId, lwtTopic, lwtMsg;
   int lwtRetain = 0, nextId = 100, destroys = 0;
   esp_event_handler_t handler = nullptr;
@@ -189,6 +189,7 @@ esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t) { mqtt.started = false;
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t) { ++mqtt.destroys; mqtt.inited = false; return ESP_OK; }
 int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t, const char *topic, int) { mqtt.subs.push_back(topic); return 1; }
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *t, const char *d, int len, int q, int r) {
+  if (!mqtt.publishOk) return -1;
   mqtt.pubs.push_back({t, len > 0 ? std::string(d, len) : std::string(d), q, r}); return mqtt.nextId++;
 }
 int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t c, const char *t, const char *d, int len, int q, int r, bool) {

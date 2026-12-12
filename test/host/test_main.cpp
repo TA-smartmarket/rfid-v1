@@ -759,7 +759,7 @@ int main(int argc, char **argv) {
       assert(event("WEIGHT_CHANGED_UNPAIRED") && !event("ITEM_REMOVED") && cartCount == 1);
       setWeight(0);   // Turun 40 g, tidak cocok; lalu platform kosong mengosongkan daftar.
       assert(eventCount("WEIGHT_CHANGED_UNPAIRED") == 2 && cartCount == 0);
-      assert(printed("[KERANJANG] Platform kosong; daftar barang dikosongkan (1 barang)."));
+      assert(printed("[KERANJANG] Platform kosong; daftar barang dikosongkan (1 barang dikeluarkan)."));
     } else if (scenario == "remove_confirm") {
       addItem(1, 174);
       setWeight(0);
@@ -820,7 +820,7 @@ int main(int argc, char **argv) {
       samples(emptyRaw);
       cartAdd("AABBCCDD", 50);
       samples(emptyRaw);
-      assert(cartCount == 0 && printed("[KERANJANG] Platform kosong; daftar barang dikosongkan (1 barang)."));
+      assert(cartCount == 0 && printed("[KERANJANG] Platform kosong; daftar barang dikosongkan (1 barang dikeluarkan)."));
       command("S");
       assert(printed("[KERANJANG] 0 barang\n"));
     } else if (scenario == "match_field") {
@@ -979,7 +979,7 @@ int main(int argc, char **argv) {
         assert(seq > last && mqtt.pubs[i].data.find("TELEMETRY") == std::string::npos);
         last = seq;
       }
-      mqtt.enqueueOk = false;  // Broker menolak enqueue: event penting tetap diantrekan.
+      mqtt.publishOk = false;  // Publish gagal: event penting tetap diantrekan.
       sendToServer("ITEM_ADDED", "AA02", true, 10, "scan_before");
       assert(netQueueCount == 1);
     } else if (scenario == "net_cmd") {

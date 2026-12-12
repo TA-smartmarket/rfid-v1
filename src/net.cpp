@@ -7,6 +7,15 @@
 #include <stdarg.h>
 #include <string.h>
 #include "mqtt_client.h"
+#ifdef ARDUINO_ARCH_ESP32
+// Publish dijalankan task sendiri: esp_mqtt_client_enqueue() hanya mengirim sekitar satu pesan
+// per detik dan membuang antrean setelah 30 detik (uji ens6), sedangkan publish langsung memblokir.
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#define NET_TX_TASK 1
+#endif
 // Bundel CA bawaan ESP-IDF di libmbedtls. Header "esp_crt_bundle.h" tertutup header
 // WiFiClientSecure yang bernama sama, jadi fungsinya dideklarasikan langsung.
 extern "C" esp_err_t esp_crt_bundle_attach(void *conf);
@@ -52,10 +61,11 @@ esp_mqtt_client_handle_t mqttClient = nullptr;
 bool mqttUp = false;
 
 // Event dari task esp-mqtt ke loop utama.
-enum NetEventType : uint8_t { NEV_CONNECTED, NEV_DISCONNECTED, NEV_PUBLISHED, NEV_COMMAND };
+enum NetEventType : uint8_t { NEV_CONNECTED, NEV_DISCONNECTED, NEV_PUBLISHED, NEV_COMMAND, NEV_SENT };
 struct NetEvent {
   NetEventType type;
   int msgId;
+  uint32_t seq;
   char data[40];
 };
 NetEvent netEvents[NET_EVENT_MAX];
@@ -77,6 +87,21 @@ struct SentPayload {
 };
 SentPayload netSent[NET_SENT_MAX];
 uint8_t netSentNext = 0;
+int netAckedEarly[8] = {};  // PUBACK yang tiba sebelum msg_id-nya tercatat (task berbeda).
+uint8_t netAckedEarlyNext = 0;
+
+// Pesan untuk dipublish: kind 0 = topik event, 1 = topik log.
+struct TxMessage {
+  uint8_t kind;
+  int8_t qos;
+  uint32_t seq;
+  char data[NET_PAYLOAD_MAX];
+};
+#ifdef NET_TX_TASK
+QueueHandle_t netTxQueue = nullptr;     // loop -> task publish
+QueueHandle_t netRetryQueue = nullptr;  // task publish -> loop (event QoS 1 yang gagal)
+SemaphoreHandle_t netClientLock = nullptr;
+#endif
 
 // ---------- Utilitas ----------
 
@@ -202,10 +227,16 @@ void mqttHandler(void *, esp_event_base_t, int32_t eventId, void *eventData) {
 
 void netStopMqtt() {
   if (mqttClient == nullptr) return;
+#ifdef NET_TX_TASK
+  xSemaphoreTake(netClientLock, portMAX_DELAY);  // Task publish tidak boleh memakai klien yang dihapus.
+#endif
   esp_mqtt_client_stop(mqttClient);
   esp_mqtt_client_destroy(mqttClient);
   mqttClient = nullptr;
   mqttUp = false;
+#ifdef NET_TX_TASK
+  xSemaphoreGive(netClientLock);
+#endif
 }
 
 void netStartMqtt() {
@@ -239,11 +270,47 @@ void netRememberSent(int msgId, uint32_t seq) {
   netSentNext = (netSentNext + 1) % NET_SENT_MAX;
 }
 
-bool netEnqueue(const char *json, uint32_t seq, int qos) {
-  const int msgId = esp_mqtt_client_enqueue(mqttClient, topicEvent, json, 0, qos, 0, true);
+#ifdef NET_TX_TASK
+void netTxTask(void *) {
+  static TxMessage m;
+  for (;;) {
+    if (xQueueReceive(netTxQueue, &m, portMAX_DELAY) != pdTRUE) continue;
+    int msgId = -1;
+    xSemaphoreTake(netClientLock, portMAX_DELAY);
+    if (mqttClient != nullptr) {
+      msgId = esp_mqtt_client_publish(mqttClient, m.kind == 0 ? topicEvent : topicLog, m.data, 0, m.qos, 0);
+    }
+    xSemaphoreGive(netClientLock);
+    if (m.kind != 0 || m.qos == 0) continue;
+    if (msgId > 0) {
+      NetEvent event = {};
+      event.type = NEV_SENT;
+      event.msgId = msgId;
+      event.seq = m.seq;
+      netPushEvent(event);
+    } else {
+      xQueueSend(netRetryQueue, &m, 0);  // Loop memindahkannya ke antrean offline.
+    }
+  }
+}
+#endif
+
+// Serahkan pesan ke publisher. false bila tidak dapat dikirim sekarang (antrean penuh/putus).
+bool netTxSubmit(uint8_t kind, const char *data, uint32_t seq, int qos) {
+  if (mqttClient == nullptr || !mqttUp || strlen(data) >= NET_PAYLOAD_MAX) return false;
+#ifdef NET_TX_TASK
+  static TxMessage m;  // Hanya dipakai dari loop.
+  m.kind = kind;
+  m.qos = static_cast<int8_t>(qos);
+  m.seq = seq;
+  strcpy(m.data, data);
+  return xQueueSend(netTxQueue, &m, 0) == pdTRUE;
+#else
+  const int msgId = esp_mqtt_client_publish(mqttClient, kind == 0 ? topicEvent : topicLog, data, 0, qos, 0);
   if (msgId < 0) return false;
-  if (qos > 0) netRememberSent(msgId, seq);
+  if (kind == 0 && qos > 0) netRememberSent(msgId, seq);
   return true;
+#endif
 }
 
 void netQueuePush(const char *json, uint32_t seq, int qos) {
@@ -268,7 +335,7 @@ void netFlushQueue() {
   logLine("[MQTT] Mengirim %u payload dari antrean", static_cast<unsigned>(netQueueCount));
   while (netQueueCount > 0 && mqttUp) {
     QueuedPayload &slot = netQueue[netQueueHead];
-    if (!netEnqueue(slot.json, slot.seq, slot.qos)) break;
+    if (!netTxSubmit(0, slot.json, slot.seq, slot.qos)) break;
     netQueueHead = (netQueueHead + 1) % NET_QUEUE_MAX;
     --netQueueCount;
   }
@@ -384,6 +451,12 @@ void netSetup(const char *deviceId) {
            deviceId, netBoot);
   snprintf(statusOffline, sizeof(statusOffline), "{\"device_id\":\"%s\",\"boot_id\":\"%s\",\"state\":\"offline\"}",
            deviceId, netBoot);
+#ifdef NET_TX_TASK
+  netTxQueue = xQueueCreate(16, sizeof(TxMessage));
+  netRetryQueue = xQueueCreate(8, sizeof(TxMessage));
+  netClientLock = xSemaphoreCreateMutex();
+  xTaskCreatePinnedToCore(netTxTask, "net_tx", 4096, nullptr, 1, nullptr, 0);
+#endif
   netPrefsReady = netPrefs.begin("trolley_net", false);
   netLoadConfig();
   WiFi.persistent(false);
@@ -409,15 +482,35 @@ void netService(NetCommandHandler onCommand) {
         if (mqttUp) logLine("[MQTT] Putus; menyambung ulang otomatis");
         mqttUp = false;
         break;
-      case NEV_PUBLISHED:
+      case NEV_SENT: {
+        bool acked = false;
+        for (int &id : netAckedEarly) {
+          if (id == event.msgId) {
+            id = 0;
+            acked = true;
+          }
+        }
+        // Hanya ke Serial: mengirim log ini ke broker akan menambah lalu lintas untuk setiap ACK.
+        if (acked) Serial.printf("[MQTT] Terkirim seq=%lu\n", static_cast<unsigned long>(event.seq));
+        else netRememberSent(event.msgId, event.seq);
+        break;
+      }
+      case NEV_PUBLISHED: {
+        bool found = false;
         for (SentPayload &s : netSent) {
           if (s.msgId == event.msgId && s.msgId != 0) {
-            logLine("[MQTT] Terkirim seq=%lu", static_cast<unsigned long>(s.seq));
+            Serial.printf("[MQTT] Terkirim seq=%lu\n", static_cast<unsigned long>(s.seq));
             s.msgId = 0;
+            found = true;
             break;
           }
         }
+        if (!found) {
+          netAckedEarly[netAckedEarlyNext] = event.msgId;
+          netAckedEarlyNext = (netAckedEarlyNext + 1) % 8;
+        }
         break;
+      }
       case NEV_COMMAND: {
         char *cmd = event.data;
         while (*cmd == ' ') ++cmd;
@@ -431,11 +524,15 @@ void netService(NetCommandHandler onCommand) {
       }
     }
   }
+#ifdef NET_TX_TASK
+  static TxMessage failed;
+  while (xQueueReceive(netRetryQueue, &failed, 0) == pdTRUE) netQueuePush(failed.data, failed.seq, failed.qos);
+#endif
   if (mqttUp && netQueueCount > 0) netFlushQueue();
 }
 
 void netPublishEvent(const char *json, uint32_t seq, bool important, int qos) {
-  if (mqttClient != nullptr && mqttUp && netEnqueue(json, seq, qos)) return;
+  if (netTxSubmit(0, json, seq, qos)) return;
   if (important) netQueuePush(json, seq, qos);
 }
 
@@ -446,7 +543,7 @@ void logLine(const char *format, ...) {
   vsnprintf(line, sizeof(line), format, args);
   va_end(args);
   Serial.println(line);
-  if (mqttClient != nullptr && mqttUp) esp_mqtt_client_enqueue(mqttClient, topicLog, line, 0, 0, 0, true);
+  netTxSubmit(1, line, 0, 0);  // QoS 0, dibuang bila antrean publish penuh.
 }
 
 bool netHandleCommand(char *command, bool fromServer) {

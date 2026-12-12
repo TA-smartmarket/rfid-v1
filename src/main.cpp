@@ -45,7 +45,8 @@ constexpr float DRIFT_TRACK_G_PER_S = 1.0f;   // Laju maksimum koreksi drift; ba
 constexpr float AUTO_ZERO_BAND_G = 10.0f;     // Auto-zero hanya saat platform praktis kosong.
 constexpr uint32_t DRIFT_TRACK_MAX_DT_MS = 100;
 // Barang keluar tanpa scan dicocokkan dengan daftar barang di troli (berat cocok).
-constexpr float MATCH_TOLERANCE_G = 10.0f;    // Selisih maks. berat turun vs berat saat masuk; nilai awal.
+constexpr float MATCH_TOLERANCE_G = 10.0f;    // Toleransi minimum berat turun vs berat saat masuk.
+constexpr float MATCH_TOLERANCE_PCT = 0.04f;  // ...atau 4% berat masuk bila lebih besar (uji cepat ens6).
 constexpr uint8_t CART_MAX = 32;              // Kapasitas daftar barang di RAM.
 // Wizard kalibrasi C. Ambang counts dipakai bila faktor belum ada; nilai tuning dari
 // noise diam 1-3 g pada faktor -480 s.d. -570 counts/g (uji Oktober), belum diukur ulang.
@@ -126,9 +127,13 @@ RemovalWait removalWait;
 struct RecentAutoRemoval {
   bool active = false;
   char uid[21] = {};
+  float weightG = 0.0f;  // Berat saat masuk, untuk mengenali barang yang dimasukkan kembali.
   uint32_t atMs = 0;
 };
 RecentAutoRemoval recentAuto;
+// Setelah scan konfirmasi: barang yang sama dimasukkan lagi dalam 10 detik = ITEM_ADDED.
+RecentAutoRemoval reAdd;
+const char LOOSE_UID[] = "";  // Entri daftar untuk beban tanpa tag (kenaikan berat tanpa scan).
 bool buzzerReady = false;
 
 bool buttonPressed = false;        // Status tombol setelah debounce.
@@ -425,7 +430,7 @@ void trackDrift() {
 }
 
 void cartAdd(const char *uid, float addedG) {
-  for (uint8_t i = 0; i < cartCount; ++i) {
+  for (uint8_t i = 0; i < cartCount && uid[0] != '\0'; ++i) {
     if (strcmp(cartItems[i].uid, uid) == 0) {
       cartItems[i].addedG = addedG;
       Serial.printf("[KERANJANG] UID=%s sudah ada di daftar; berat diperbarui.\n", uid);
@@ -466,17 +471,19 @@ void printCart() {
   char line[240];
   int n = snprintf(line, sizeof(line), "[KERANJANG] %u barang", static_cast<unsigned int>(cartCount));
   for (uint8_t i = 0; i < cartCount && n > 0 && n < static_cast<int>(sizeof(line)); ++i) {
-    n += snprintf(line + n, sizeof(line) - n, "%s%s %.1f g", i == 0 ? ": " : ", ", cartItems[i].uid,
-                  cartItems[i].addedG);
+    n += snprintf(line + n, sizeof(line) - n, "%s%s %.1f g", i == 0 ? ": " : ", ",
+                  cartItems[i].uid[0] ? cartItems[i].uid : "tanpa-tag", cartItems[i].addedG);
   }
   logLine("%s", line);
 }
+
+float matchTolerance(float addedG) { return fmaxf(MATCH_TOLERANCE_G, MATCH_TOLERANCE_PCT * fabsf(addedG)); }
 
 // Indeks barang yang berat masuknya cocok dengan penurunan deltaG (negatif).
 uint8_t findCandidates(float deltaG, uint8_t *out) {
   uint8_t count = 0;
   for (uint8_t i = 0; i < cartCount; ++i) {
-    if (fabsf(-deltaG - cartItems[i].addedG) <= MATCH_TOLERANCE_G) out[count++] = i;
+    if (fabsf(-deltaG - cartItems[i].addedG) <= matchTolerance(cartItems[i].addedG)) out[count++] = i;
   }
   return count;
 }
@@ -484,6 +491,7 @@ uint8_t findCandidates(float deltaG, uint8_t *out) {
 const char *matchLabel(const char *match) {
   if (strcmp(match, "weight") == 0) return "berat cocok";
   if (strcmp(match, "scan_after") == 0) return "scan setelah angkat";
+  if (strcmp(match, "empty") == 0) return "platform kosong";
   return "scan sebelum angkat";
 }
 
@@ -494,18 +502,70 @@ void sendItemRemoved(const char *uid, float deltaG, const char *match) {
   cartRemove(uid);
 }
 
+// Hapus satu entri beban tanpa tag dari indeks kandidat (bila ada). true bila terhapus.
+bool removeLooseCandidate(const uint8_t *indices, uint8_t count) {
+  for (uint8_t i = 0; i < count; ++i) {
+    const uint8_t k = indices[i];
+    if (cartItems[k].uid[0] != '\0') continue;
+    for (uint8_t j = k + 1; j < cartCount; ++j) cartItems[j - 1] = cartItems[j];
+    --cartCount;
+    return true;
+  }
+  return false;
+}
+
 void closeRemovalWaitUnpaired() {
   removalWait.active = false;
+  // Penurunan tanpa pasangan: bila salah satu kandidat adalah beban tanpa tag, anggap itu yang keluar.
+  removeLooseCandidate(removalWait.candidates, removalWait.candidateCount);
   sendToServer("WEIGHT_CHANGED_UNPAIRED", nullptr, true, removalWait.dropG);
+}
+
+// Kenaikan berat tanpa scan: barang yang baru keluar lalu dimasukkan lagi setelah scan konfirmasi
+// menjadi ITEM_ADDED; selain itu UNPAIRED dan dicatat sebagai beban tanpa tag.
+void handleRise(float deltaG) {
+  if (reAdd.active && static_cast<uint32_t>(millis() - reAdd.atMs) < TAG_TIMEOUT_MS &&
+      fabsf(deltaG - reAdd.weightG) <= matchTolerance(reAdd.weightG)) {
+    reAdd.active = false;
+    Serial.printf("\n*** [ITEM_ADDED] UID=%s | bertambah=%.3f kg | total=%.3f kg (dimasukkan lagi) ***\n",
+                  reAdd.uid, deltaG / 1000.0, weightG / 1000.0);
+    sendToServer("ITEM_ADDED", reAdd.uid, true, deltaG, "scan_before");
+    cartAdd(reAdd.uid, deltaG);
+    return;
+  }
+  sendToServer("WEIGHT_CHANGED_UNPAIRED", nullptr, true, deltaG);
+  cartAdd(LOOSE_UID, deltaG);
+}
+
+// Platform kosong padahal daftar masih berisi: barang itu sudah keluar tanpa dicocokkan.
+// Konsumen menerima ITEM_REMOVED match "empty" agar keranjang tidak menyisakan barang.
+void sweepEmptyPlatform() {
+  uint8_t removed = 0;
+  while (cartCount > 0) {
+    const CartItem item = cartItems[cartCount - 1];
+    if (item.uid[0] == '\0') {
+      --cartCount;
+      continue;
+    }
+    sendItemRemoved(item.uid, -item.addedG, "empty");
+    ++removed;
+  }
+  logLine("[KERANJANG] Platform kosong; daftar barang dikosongkan (%u barang dikeluarkan).",
+          static_cast<unsigned int>(removed));
 }
 
 // Berat turun tanpa scan: satu kandidat = keluar otomatis, beberapa = minta scan, nol = unpaired.
 void handleDrop(float deltaG) {
   uint8_t found[CART_MAX];
   const uint8_t count = findCandidates(deltaG, found);
-  if (count == 1) {
+  if (count == 1 && cartItems[found[0]].uid[0] == '\0') {
+    // Yang cocok hanya beban tanpa tag: tetap tanpa pasangan, entri itu dihapus.
+    removeLooseCandidate(found, count);
+    sendToServer("WEIGHT_CHANGED_UNPAIRED", nullptr, true, deltaG);
+  } else if (count == 1) {
     char uid[21];
     strcpy(uid, cartItems[found[0]].uid);
+    recentAuto.weightG = cartItems[found[0]].addedG;
     sendItemRemoved(uid, deltaG, "weight");
     recentAuto.active = true;
     strcpy(recentAuto.uid, uid);
@@ -521,7 +581,7 @@ void handleDrop(float deltaG) {
                   static_cast<unsigned int>(count));
     for (uint8_t i = 0; i < count; ++i) {
       const CartItem &item = cartItems[found[i]];
-      Serial.printf(" %s (%.1f g)", item.uid, item.addedG);
+      Serial.printf(" %s (%.1f g)", item.uid[0] ? item.uid : "tanpa-tag", item.addedG);
     }
     Serial.println(". Scan barang yang barusan diangkat dalam 10 detik.");
   } else {
@@ -552,6 +612,9 @@ bool isConfirmScan(const char *uid, uint32_t now) {
   }
   if (strcmp(uid, recentAuto.uid) != 0) return false;
   recentAuto.active = false;
+  reAdd = recentAuto;  // Bila barang ini dimasukkan lagi, kenaikannya dipasangkan dengan scan ini.
+  reAdd.active = true;
+  reAdd.atMs = now;
   return true;
 }
 
@@ -590,7 +653,7 @@ void serviceWeightEvents() {
     if (!pending.active && !removalWait.active) {
       trackDrift();
       // Platform kosong berarti tidak ada barang: tambal selisih dengan keranjang konsumen.
-      if (cartCount > 0 && fabs(weightG) < CHANGE_THRESHOLD_G) cartClear("Platform kosong");
+      if (cartCount > 0 && fabs(weightG) < CHANGE_THRESHOLD_G) sweepEmptyPlatform();
     }
     return;
   }
@@ -609,7 +672,7 @@ void serviceWeightEvents() {
     // Perubahan baru menutup penurunan sebelumnya yang belum discan.
     if (removalWait.active) closeRemovalWaitUnpaired();
     if (delta < 0) handleDrop(delta);
-    else sendToServer("WEIGHT_CHANGED_UNPAIRED", nullptr, true, delta);
+    else handleRise(delta);
   }
   baselineG = weightG;  // Perubahan ini hanya dilaporkan sekali.
 }
