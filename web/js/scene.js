@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { BASKET, layoutItems } from './layout.js';
-import { placeColumn, splitSides } from './labels.js';
+import { placeColumn, splitSides, pinFromPixels, pinToPixels, nearestSide, leaderPath } from './labels.js';
 import { escapeHtml } from './format.js';
 
 const BASKET_Y = 0.5;               // Tinggi alas keranjang dari lantai.
@@ -12,6 +12,7 @@ const DROP_HEIGHT = 0.75;           // Bola baru jatuh dari atas keranjang.
 const SPRING_K = 70;
 const SPRING_C = 9;
 const LABEL_MARGIN = 28;            // Jarak kolom label dari tepi troli (px).
+const DRAG_START_PX = 5;            // Geser lebih dari ini = memindah kartu; kurang = klik.
 
 const reducedMotion = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -170,6 +171,7 @@ export class TrolleyScene {
     this.onHover = onHover ?? (() => {});
     this.onSelect = onSelect ?? (() => {});
     this.items = new Map();          // uid -> { mesh, label, vel, target, leaving, ... }
+    this.suppressClickUid = null;    // Kartu yang baru selesai digeser: klik berikutnya diabaikan.
     this.pending = null;
     this.highlightUid = null;
     this.showLabels = true;
@@ -418,7 +420,16 @@ export class TrolleyScene {
     label.dataset.uid = data.uid;
     label.addEventListener('pointerenter', () => this.setHover(data.uid));
     label.addEventListener('pointerleave', () => this.setHover(null));
-    label.addEventListener('click', () => this.onSelect(data.uid));
+    label.addEventListener('click', () => {
+      // Klik yang mengakhiri penggeseran tidak memilih barang.
+      if (this.suppressClickUid === data.uid) {
+        this.suppressClickUid = null;
+        return;
+      }
+      this.onSelect(data.uid);
+    });
+    label.addEventListener('pointerdown', (e) => this.startLabelDrag(e, data.uid));
+    label.addEventListener('dblclick', () => this.unpinLabel(data.uid));
     this.overlay.append(label);
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     line.classList.add('leader');
@@ -429,7 +440,44 @@ export class TrolleyScene {
       target: new THREE.Vector3().copy(start), vel: new THREE.Vector3(),
       radius: pos.radius, leaving: false, leaveT: 0, bornT: 0, alert: false,
       side: null,
+      box: null,   // Posisi kartu terakhir di layar { x, y, w, h }.
+      pin: null,   // Sematan dari pengguna { fx, fy } (fraksi overlay), atau null.
     };
+  }
+
+  // Kartu label dapat digeser (murni tampilan). Overlay terpisah dari canvas, jadi kamera
+  // tidak ikut berputar. Posisi sematan hilang saat barang keluar atau halaman dimuat ulang.
+  startLabelDrag(e, uid) {
+    const it = this.items.get(uid);
+    if (!it || e.button !== 0 || !it.box) return;
+    const { label } = it;
+    const start = { x: e.clientX, y: e.clientY, box: { ...it.box } };
+    let moved = false;
+    label.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const dx = ev.clientX - start.x;
+      const dy = ev.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) <= DRAG_START_PX) return;
+      moved = true;
+      label.classList.add('dragging');
+      const { w, h } = start.box;
+      it.pin = pinFromPixels(start.box.x + dx, start.box.y + dy, w, h, this.width, this.height);
+    };
+    const end = () => {
+      label.removeEventListener('pointermove', move);
+      label.removeEventListener('pointerup', end);
+      label.removeEventListener('pointercancel', end);
+      label.classList.remove('dragging');
+      if (moved) this.suppressClickUid = uid;
+    };
+    label.addEventListener('pointermove', move);
+    label.addEventListener('pointerup', end);
+    label.addEventListener('pointercancel', end);
+  }
+
+  unpinLabel(uid) {
+    const it = this.items.get(uid);
+    if (it) it.pin = null;
   }
 
   disposeItem(it) {
@@ -532,8 +580,11 @@ export class TrolleyScene {
       }
     }
     const centerX = (minX + maxX) / 2;
-    const points = live.map((it) => ({ it, ...this.project(it.mesh.position) }));
-    for (const p of points) {
+    const allPoints = live.map((it) => ({ it, ...this.project(it.mesh.position) }));
+    // Kartu yang disematkan pengguna tidak ikut penataan kolom.
+    const points = allPoints.filter((p) => !p.it.pin);
+    const pinned = allPoints.filter((p) => p.it.pin);
+    for (const p of allPoints) {
       p.it.label.style.display = this.showLabels ? '' : 'none';
       p.it.line.style.display = this.showLabels ? '' : 'none';
     }
@@ -543,6 +594,9 @@ export class TrolleyScene {
         this.lastCompact = compact;
         this.overlay.classList.toggle('compact', compact);
         for (const it of live) it.size = null;
+      }
+      for (const p of pinned) {
+        if (!p.it.size) p.it.size = { w: p.it.label.offsetWidth || 160, h: p.it.label.offsetHeight || 40 };
       }
       // Ukur hanya label yang isinya berubah; membaca ukuran setiap frame
       // di sela penulisan transform memaksa reflow berulang.
@@ -562,16 +616,23 @@ export class TrolleyScene {
           if (narrow) lx = side === 'left' ? 6 : this.width - w - 6;
           const ly = ys.get(e.id);
           it.label.style.transform = `translate(${lx}px, ${ly - e.h / 2}px)`;
-          const anchorX = side === 'left' ? lx + w : lx;
-          const r = this.radiusOnScreen(it);
-          const bx = e.p.x + (side === 'left' ? -r : r);
-          const elbow = side === 'left' ? anchorX + 12 : anchorX - 12;
-          it.line.setAttribute('d', `M${bx.toFixed(1)},${e.p.y.toFixed(1)} L${elbow.toFixed(1)},${ly.toFixed(1)} L${anchorX.toFixed(1)},${ly.toFixed(1)}`);
+          it.box = { x: lx, y: ly - e.h / 2, w, h: e.h };
+          it.line.setAttribute('d', leaderPath({ x: e.p.x, y: e.p.y, r: this.radiusOnScreen(it) }, it.box, side));
           it.label.classList.toggle('side-left', side === 'left');
         }
       };
       place(left, 'left');
       place(right, 'right');
+      for (const p of pinned) {
+        const { it } = p;
+        const { w, h } = it.size;
+        const { x, y } = pinToPixels(it.pin, w, h, this.width, this.height);
+        it.label.style.transform = `translate(${x}px, ${y}px)`;
+        it.box = { x, y, w, h };
+        const side = nearestSide(p.x, it.box);
+        it.line.setAttribute('d', leaderPath({ x: p.x, y: p.y, r: this.radiusOnScreen(it) }, it.box, side));
+        it.label.classList.toggle('side-left', side === 'left');
+      }
     }
 
     const tag = this.project(this.handleTop);

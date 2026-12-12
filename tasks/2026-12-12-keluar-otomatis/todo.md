@@ -137,21 +137,21 @@ Setiap fase kode diawali skeleton dan TODO yang disetujui pemilik.
 
 ### Tugas 14: Fungsi murni penempatan kartu tersemat
 **Kriteria:**
-- [ ] `labels.js` mengekspor fungsi jepit posisi kartu ke dalam overlay (posisi sebagai fraksi) dan fungsi sisi jangkar garis (kiri atau kanan) dari posisi kartu dan bola.
+- [x] `labels.js` mengekspor fungsi jepit posisi kartu ke dalam overlay (posisi sebagai fraksi) dan fungsi sisi jangkar garis (kiri atau kanan) dari posisi kartu dan bola.
 **Verifikasi:** `labels.test.mjs`. **Ketergantungan:** tidak ada. **Ukuran:** XS
 **File:** `web/js/labels.js`, `web/test/labels.test.mjs`
 
 ### Tugas 15: Geser, sematkan, dan klik ganda
 **Kriteria:**
-- [ ] Geser > 5 px memindahkan kartu (pointer capture, mouse dan sentuh); < 5 px tetap memilih barang; kamera tidak berputar.
-- [ ] Kartu tersemat keluar dari `placeColumn`, garis ke sisi terdekat dengan siku yang sama, tetap di dalam overlay saat resize; klik ganda mengembalikan; sematan hilang saat barang keluar.
-- [ ] Kursor `grab`/`grabbing` dan border terang dengan token Monolith.
+- [x] Geser > 5 px memindahkan kartu (pointer capture, mouse dan sentuh); < 5 px tetap memilih barang; kamera tidak berputar.
+- [x] Kartu tersemat keluar dari `placeColumn`, garis ke sisi terdekat dengan siku yang sama, tetap di dalam overlay saat resize; klik ganda mengembalikan; sematan hilang saat barang keluar.
+- [x] Kursor `grab`/`grabbing` dan border terang dengan token Monolith.
 **Verifikasi:** `npm test`; Playwright: geser, klik, klik ganda, resize, tanpa error console. **Ketergantungan:** 14. **Ukuran:** S
 **File:** `web/js/scene.js`, `web/css/style.css`
 
 ### Titik cek F
-- [ ] `npm test` dan Playwright lulus; `web/README.md` menyebut fitur ini.
-- [ ] Commit: "feat(web): kartu label 3D dapat digeser".
+- [x] `npm test` dan Playwright lulus; `web/README.md` menyebut fitur ini (ditulis di tugas 13; fase 6 dikerjakan sebelum fase 5).
+- [x] Commit: "feat(web): kartu label 3D dapat digeser".
 
 ## Fase 7: Pemilik
 
