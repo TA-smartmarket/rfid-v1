@@ -32,6 +32,7 @@ Arti event dan field ada di [`firmware.md`](firmware.md) bagian 4. Aturan untuk 
 - `seq` dapat meloncat (TELEMETRY QoS 0 hilang, atau antrean penuh).
 - Tidak ada jam kalender; pakai waktu terima. `uptime_ms` hanya waktu sejak boot.
 - Isi keranjang disusun dari `ITEM_ADDED` dan `ITEM_REMOVED`; `REMOVAL_SCAN_NEEDED` berarti firmware menunggu scan barang yang diangkat (10 detik).
+- `ITEM_REMOVED` dengan `match: "empty"` dikirim saat platform kembali kosong untuk setiap barang yang masih tercatat; hapus barang itu dari keranjang.
 
 ## Contoh
 

@@ -72,13 +72,14 @@ Reader RC522 berada di luar troli, sehingga tag hanya dapat discan saat barang d
 
 **Barang keluar**
 
-Angkat barang dan tunggu berat stabil. Firmware mencari **kandidat**, yaitu barang di daftar yang memenuhi |penurunan berat − berat saat masuk| ≤ 10 g (`MATCH_TOLERANCE_G`).
+Angkat barang dan tunggu berat stabil. Firmware mencari **kandidat**, yaitu entri daftar yang memenuhi |penurunan berat − berat saat masuk| ≤ max(10 g, 4% berat masuk) (`MATCH_TOLERANCE_G`, `MATCH_TOLERANCE_PCT`). Entri beban tanpa tag (lihat di bawah) ikut menjadi kandidat.
 
 | Kandidat | Keluaran |
 | --- | --- |
 | Tepat satu | `ITEM_REMOVED` dengan UID kandidat dan `match: "weight"` (berat cocok); pola keluar biasa |
 | Dua atau lebih | `REMOVAL_SCAN_NEEDED` dan pola "minta scan" (dua bip sedang). Firmware masuk state `WAIT_TAG` selama 10 detik; tempelkan barang yang masih dipegang ke reader |
 | Tidak ada | `WEIGHT_CHANGED_UNPAIRED` (alarm), misalnya dua barang diangkat bersamaan |
+| Hanya beban tanpa tag | `WEIGHT_CHANGED_UNPAIRED`; entri beban tanpa tag dihapus, barang bertag tidak dikeluarkan |
 
 Selama `WAIT_TAG`:
 
@@ -104,7 +105,7 @@ flowchart TD
     G -->|"UID lain, berat berubah, atau 10 dtk"| U
 ```
 
-**Daftar barang firmware.** Daftar di RAM (maksimal 32 barang, `CART_MAX`) hanya dipakai untuk mencocokkan barang keluar; isi keranjang lengkap tetap disusun konsumen (dashboard atau koordinator) dari event. Daftar dikosongkan saat boot, TARE, langkah kosong wizard kalibrasi (`CAL_ZERO_OK`), dan saat platform kembali kosong (berat stabil di bawah 20 g). Pengosongan terakhir menambal selisih bila barang dihapus manual di dashboard. UID yang masuk dua kali memperbarui beratnya; barang ke-33 tidak disimpan sehingga keluarnya tanpa scan menjadi `WEIGHT_CHANGED_UNPAIRED`. Perintah `S` mencetak isi daftar, misalnya `[KERANJANG] 2 barang: 64F140CE 85.4 g, D4B83ECE 135.0 g`.
+**Daftar barang firmware.** Daftar di RAM (maksimal 32 entri, `CART_MAX`) hanya dipakai untuk mencocokkan barang keluar; isi keranjang lengkap tetap disusun konsumen (dashboard atau aplikasi) dari event. Kenaikan berat tanpa scan dicatat sebagai entri **beban tanpa tag** (uid kosong, tampil `tanpa-tag`), sehingga barang yang masuk tanpa scan lalu diangkat tidak mengeluarkan barang bertag yang beratnya mirip (kejadian sesi uji `ens6`). Bila salah satu kandidat `WAIT_TAG` adalah beban tanpa tag dan tidak ada scan kandidat, entri itu yang dianggap keluar. Daftar dikosongkan saat boot, TARE, dan langkah kosong wizard kalibrasi (`CAL_ZERO_OK`). Saat platform kembali kosong (berat stabil di bawah 20 g) dan daftar masih berisi barang bertag, setiap barang itu dikirim sebagai `ITEM_REMOVED` dengan `match: "empty"` (delta = berat saat masuk) agar keranjang konsumen tidak menyisakan barang yang gagal dicocokkan. UID yang masuk dua kali memperbarui beratnya; barang ke-33 tidak disimpan sehingga keluarnya tanpa scan menjadi `WEIGHT_CHANGED_UNPAIRED`. Perintah `S` mencetak isi daftar, misalnya `[KERANJANG] 2 barang: 64F140CE 85.4 g, D4B83ECE 135.0 g`.
 
 Sebelum dipasangkan, UID divalidasi. UID dengan panjang selain 4/7/10 byte, berisi 00 atau FF semua, atau berupa UID acak (4 byte berawalan `08`, misalnya dari HP) menghasilkan `RFID_INVALID`. UID tersebut tidak menjadi scan aktif, termasuk saat ada scan lain yang sedang menunggu.
 
@@ -116,7 +117,8 @@ Kode menahan satu UID yang sedang menunggu perubahan berat. Scan tag lain saat i
 - Toleransi 10 g gagal secara aman: penurunan yang menyimpang lebih dari 10 g menjadi `WEIGHT_CHANGED_UNPAIRED`, bukan barang lain yang dikeluarkan. Barang berat berisiko tidak cocok; toleransi ini belum diuji di hardware.
 - Dua barang yang diangkat bersamaan tidak dicocokkan.
 - Barang di bawah 20 g tidak terdeteksi.
-- Barang yang keluar otomatis lalu dimasukkan kembali dalam 10 detik: scan-nya dianggap konfirmasi, sehingga peletakan barang itu menjadi `WEIGHT_CHANGED_UNPAIRED`. Tunggu 10 detik atau scan ulang setelahnya.
+- Barang yang keluar otomatis lalu dimasukkan kembali dalam 10 detik: scan-nya dianggap konfirmasi, lalu kenaikan berat yang cocok dengan barang itu dicatat `ITEM_ADDED` (log `(dimasukkan lagi)`). Bila beratnya tidak cocok, kenaikan menjadi `WEIGHT_CHANGED_UNPAIRED`.
+- Gerakan cepat membuat penimbangan kurang akurat: pada `ens6` selisih masuk/keluar mencapai 9–13 g, sehingga toleransi dinaikkan menjadi max(10 g, 4%). Barang yang tetap tidak cocok baru dibersihkan saat platform kosong (`match: "empty"`).
 - Daftar barang hilang saat restart. Karena TARE wajib di platform kosong setiap boot, keadaan ini konsisten dengan prosedur, tetapi keranjang di dashboard tetap dipertahankan dan dapat berbeda sampai dibersihkan.
 - Kode tidak mencocokkan berat nominal tiap produk dan tidak memastikan tag dan barang yang dibebankan adalah objek yang sama. Ikuti satu barang per scan.
 
@@ -161,7 +163,7 @@ Setelah barang 250 g dimasukkan dan pembacaan stabil:
 | `uid` | String hex dari UID; `null` jika tidak terpasangkan dengan tag |
 | `weight_g` | Berat total barang di atas platform setelah TARE; `null` bila belum valid |
 | `delta_g` | Selisih dari berat acuan untuk event perubahan, bukan berat nominal dari database; `null` untuk event lain |
-| `match` | Cara pemasangan: `"scan_before"` untuk `ITEM_ADDED` dan barang keluar yang discan dulu, `"weight"` untuk barang keluar dengan berat cocok, `"scan_after"` untuk scan susulan setelah `REMOVAL_SCAN_NEEDED`; `null` untuk event lain. Log lama tanpa field ini tetap sah |
+| `match` | Cara pemasangan: `"scan_before"` untuk `ITEM_ADDED` dan barang keluar yang discan dulu, `"weight"` untuk barang keluar dengan berat cocok, `"scan_after"` untuk scan susulan setelah `REMOVAL_SCAN_NEEDED`, `"empty"` untuk barang yang disapu saat platform kosong; `null` untuk event lain. Log lama tanpa field ini tetap sah |
 | `stable` | Jendela sampel memenuhi ambang dan waktu kestabilan |
 | `calibrated` / `tared` | Status faktor kalibrasi dan nol platform |
 | `hx711_online` | Sampel HX711 masih diterima menurut timeout program |
@@ -201,7 +203,7 @@ Satu baris JSON adalah satu payload. Baris log seperti `[SENSOR]` dan `[TX-SIMUL
 | `STABLE_BAND_G` | 5 g | Selisih maksimum-minimum sampel yang masih dianggap diam |
 | `STABLE_HOLD_MS` | 700 ms | Lamanya jendela harus memenuhi ambang kestabilan |
 | `CHANGE_THRESHOLD_G` | 20 g | Delta minimum yang menghasilkan event masuk/keluar |
-| `MATCH_TOLERANCE_G` | 10 g | Selisih maksimum penurunan berat terhadap berat saat masuk agar barang dianggap kandidat (berat cocok). Nilai awal pilihan pemilik; belum diuji dengan barang berat |
+| `MATCH_TOLERANCE_G` / `MATCH_TOLERANCE_PCT` | 10 g / 4% | Toleransi berat cocok = max(10 g, 4% berat masuk). Dinaikkan dari 10 g tetap setelah uji cepat `ens6` (keputusan pemilik); belum diuji dengan barang berat |
 | `CART_MAX` | 32 barang | Kapasitas daftar barang di RAM untuk pencocokan barang keluar |
 | `TAG_TIMEOUT_MS` | 10.000 ms | Batas menunggu perubahan setelah scan; juga batas `WAIT_TAG` dan jendela scan konfirmasi |
 | `HX_TIMEOUT_MS` | 1.500 ms | Batas tidak ada sampel baru |
@@ -266,7 +268,7 @@ jika |berat_g| <= 10 g dan |baseline_g| <= 10 g:
 Spec: `docs/superpowers/specs/2026-12-12-mqtt-wifi-design.md`. Kontrak topik untuk tim: [`mqtt.md`](mqtt.md). Belum diuji dengan broker asli.
 
 - **`src/net.cpp`** menangani Wi-Fi dan esp-mqtt (bawaan core ESP32 2.0.17). Wi-Fi tidak memblokir loop: pindai async, sambung ke jaringan tersimpan dengan sinyal terkuat, coba ulang tiap 10 detik. esp-mqtt berjalan di task sendiri ke `mqtts://103-155-224-184.sslip.io:8883`, memverifikasi sertifikat dengan bundel CA bawaan, dan memasang LWT di topik `status`. Handler esp-mqtt hanya mengantrekan event; pemrosesan terjadi di loop.
-- **`sendToServer()`** memanggil `playEventIndicator()` lebih dulu, mencetak JSON ke Serial, lalu `netPublishEvent()` (`esp_mqtt_client_enqueue`, tidak memblokir). Saat broker putus, event selain TELEMETRY/STATUS/PONG disimpan di antrean RAM (maksimal 50; yang tertua dibuang dengan log) dan dikirim berurutan setelah tersambung.
+- **`sendToServer()`** memanggil `playEventIndicator()` lebih dulu, mencetak JSON ke Serial, lalu `netPublishEvent()` menyerahkan payload ke task `net_tx` (antrean 16 pesan) yang memanggil `esp_mqtt_client_publish()`. Loop sensor tidak terblokir. `esp_mqtt_client_enqueue()` tidak dipakai karena hanya mengirim sekitar satu pesan per detik dan membuang antrean setelah 30 detik (sesi `ens6`: jeda ACK naik sampai 30 detik dan event hilang). Event QoS 1 yang gagal dipublish kembali ke antrean offline. Log `[MQTT] Terkirim seq=N` hanya dicetak ke Serial. Saat broker putus, event selain TELEMETRY/STATUS/PONG disimpan di antrean RAM (maksimal 50; yang tertua dibuang dengan log) dan dikirim berurutan setelah tersambung.
 - **`logLine()`** mencetak baris log dan mengirimnya ke topik `log` (QoS 0): `[SENSOR]`, `[CAL OK]`, `[RFID TERBACA]`, `[KERANJANG]`, `[WIFI]`, `[MQTT]`.
 - **Topik `cmd`** diproses sama dengan `RX`: hanya `T`, `S`, `PING` beserta aliasnya.
 - **Konfigurasi** disimpan di NVS namespace `trolley_net`, diisi dari Pengaturan dashboard. Perintah Serial lokal (argumen hex UTF-8): `WIFI ADD <ssid> <pass>` (maksimal 3 jaringan), `WIFI DEL <ssid>`, `WIFI LIST`, `MQTT USER <user> <pass>`, `MQTT HOST <host> <port>`, `NET`. Perintah ini ditolak lewat `RX` dan topik `cmd`; password tidak pernah dicetak.
