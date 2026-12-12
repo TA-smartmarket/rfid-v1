@@ -892,6 +892,52 @@ int main(int argc, char **argv) {
       nowMs += HX_TIMEOUT_MS + 1;
       serviceHx711();
       assert(event("HX711_TIMEOUT") && !removalWait.active && !event("WEIGHT_CHANGED_UNPAIRED"));
+    } else if (scenario == "loose_load") {
+      // Uji cepat ens6: barang tanpa scan (beban tanpa tag) tidak boleh mengeluarkan barang lain.
+      addItem(0x14, 85.4f);
+      setWeight(169.4f);  // +84 g tanpa scan.
+      assert(eventCount("WEIGHT_CHANGED_UNPAIRED") == 1 && cartCount == 2 && cartItems[1].uid[0] == '\0');
+      command("S");
+      assert(printed("tanpa-tag 84.0 g"));
+      Serial.output.clear();
+      setWeight(84.8f);   // -84,6 g: cocok dengan 14151617 dan beban tanpa tag -> minta scan.
+      assert(event("REMOVAL_SCAN_NEEDED") && printed("tanpa-tag (84.0 g)") && !event("ITEM_REMOVED"));
+      setWeight(84.8f, 105);  // Tanpa scan: beban tanpa tag yang dianggap keluar.
+      assert(event("WEIGHT_CHANGED_UNPAIRED") && cartCount == 1 && std::string(cartItems[0].uid) == "14151617");
+      // Hanya beban tanpa tag yang cocok: tetap UNPAIRED, entri dihapus.
+      setWeight(140);
+      Serial.output.clear();
+      setWeight(84.8f);
+      assert(event("WEIGHT_CHANGED_UNPAIRED") && !event("REMOVAL_SCAN_NEEDED") && cartCount == 1);
+    } else if (scenario == "readd_after_confirm") {
+      addItem(1, 174);
+      setWeight(0);
+      scan(1);  // Konfirmasi.
+      assert(printed("scan dianggap konfirmasi"));
+      Serial.output.clear();
+      setWeight(176);  // Dimasukkan lagi dalam 10 detik: dipasangkan dengan scan konfirmasi.
+      assert(has(payloadFor("ITEM_ADDED", "01020304"), "\"match\":\"scan_before\"") && printed("(dimasukkan lagi)"));
+      assert(!event("WEIGHT_CHANGED_UNPAIRED") && cartCount == 1);
+      setWeight(0);
+      scan(1);
+      Serial.output.clear();
+      setWeight(300);  // Berat jauh berbeda: bukan barang yang sama.
+      assert(event("WEIGHT_CHANGED_UNPAIRED") && !event("ITEM_ADDED"));
+    } else if (scenario == "empty_sweep") {
+      addItem(1, 100);
+      addItem(0x20, 497.1f);  // Tercatat 397,1 g (penimbangan saat belum diam).
+      Serial.output.clear();
+      setWeight(100);          // -397,1 g: tetap cocok (toleransi 4% = 15,9 g).
+      assert(has(payloadFor("ITEM_REMOVED", "20212223"), "\"match\":\"weight\""));
+      addItem(0x30, 500);      // 400 g.
+      setWeight(118);          // -382 g: selisih 18 g > 16 g (4% dari 400 g) -> UNPAIRED.
+      assert(event("WEIGHT_CHANGED_UNPAIRED") && cartCount == 2);
+      Serial.output.clear();
+      setWeight(0);            // -118 g tidak cocok; platform kosong -> sisa daftar disapu.
+      assert(has(payloadFor("ITEM_REMOVED", "01020304"), "\"match\":\"empty\""));
+      assert(has(payloadFor("ITEM_REMOVED", "30313233"), "\"match\":\"empty\""));
+      assert(printed("| platform kosong |") && cartCount == 0);
+      assert(printed("[KERANJANG] Platform kosong; daftar barang dikosongkan (2 barang dikeluarkan)."));
     } else if (scenario == "net_config") {
       command("WIFI ADD " + hex("Kost Ris") + " " + hex("rahasia123"));
       assert(printed("[WIFI] Disimpan \"Kost Ris\" (1/3)") && !printed("rahasia123"));

@@ -199,11 +199,12 @@ test('demo: scan saat belum stabil, busy, timeout, unpaired', () => {
 // baru (berat cocok, WAIT_TAG, field match, beban lepas 30–60 g); tes skenario simulator di
 // bawah lulus lebih dulu. Hash lama (26 November 2026): b29a9659…504269f9.
 // Direkam ulang lagi 12 Desember 2026 (MQTT): payload memuat boot_id dan transport mqtt, tanpa
-// [TX-SIMULASI]; boot_id memakai satu angka acak sehingga urutan acak bergeser.
+// [TX-SIMULASI]; boot_id memakai satu angka acak sehingga urutan acak bergeser. Direkam ulang
+// lagi setelah uji cepat ens6: toleransi max(10 g, 4%), beban tanpa tag, sapu platform kosong.
 // Isi keluaran (sebelum MQTT): 18 ITEM_ADDED, 11 ITEM_REMOVED berat cocok, 2 ITEM_REMOVED scan dulu,
 // 5 WEIGHT_CHANGED_UNPAIRED, 4 TAG_TIMEOUT.
 const FIXED_PRODUCTS = [{ uid: 'AA000001', weight_g: 250 }, { uid: 'AA000002', weight_g: 174 }, { uid: 'AA000003', weight_g: 600 }];
-const GOLDEN_SHA256 = '9226d36a109ec40ea5d39931cfce11ca0606e82b9a528479c4bf5bb47c2522f2';
+const GOLDEN_SHA256 = 'd08c8468f76c9991909c6e3aad8f992c7aed8b4d6d0b1a9b62f6d89b0969231b';
 
 function demoOutput(extra = {}) {
   let out = '';
@@ -341,12 +342,44 @@ test('demo: WAIT_TAG habis, UID lain, perintah S, dan TARE mengosongkan daftar',
   assert.equal(p.events.WEIGHT_CHANGED_UNPAIRED, 2);
   assert.equal(p.fw.pending.uid, 'BB000001');
   p.run(45000);
-  // Platform kosong: sisa daftar (dua barang yang keluar tanpa pasangan + AA000003) dikosongkan.
+  // Platform kosong: sisa daftar (dua barang yang keluar tanpa pasangan + AA000003) disapu.
   assert.equal(p.fw.items.length, 0);
-  assert.ok(p.lines.some((l) => l === '[KERANJANG] Platform kosong; daftar barang dikosongkan (3 barang).'));
+  assert.ok(p.lines.some((l) => l === '[KERANJANG] Platform kosong; daftar barang dikosongkan (3 barang dikeluarkan).'));
+  // Barang yang masih tercatat dikirim sebagai ITEM_REMOVED match "empty" agar keranjang konsumen bersih.
+  assert.deepEqual(payloadsOf(p, 'ITEM_REMOVED').filter((x) => x.match === 'empty').map((x) => x.uid).sort(),
+    ['AA000001', 'AA000002', 'AA000003']);
   p.fw.listAdd('CC000001', 50);
   p.fw.command('T');
   assert.equal(p.events.TARE_OK, 1);
   assert.equal(p.fw.items.length, 0);
   assert.ok(p.lines.some((l) => l === '[KERANJANG] TARE; daftar barang dikosongkan (1 barang).'));
+});
+
+test('demo: beban tanpa tag tidak mengeluarkan barang lain; masuk lagi setelah konfirmasi = ITEM_ADDED', () => {
+  const A = { uid: 'AA000001', weight_g: 85 };
+  const p = exact([A]);
+  p.run(4000);
+  p.fw.scenarioAdd(A);
+  p.run(9000);
+  p.fw.changeLoad(84);   // Barang lain masuk tanpa scan (beban tanpa tag 84 g).
+  p.run(12000);
+  assert.equal(p.events.WEIGHT_CHANGED_UNPAIRED, 1);
+  p.fw.changeLoad(-84);  // Beban tanpa tag diangkat: dua kandidat (A dan tanpa tag) -> minta scan.
+  p.run(15000);
+  assert.equal(p.events.REMOVAL_SCAN_NEEDED, 1);
+  assert.ok(p.lines.some((l) => l.includes('tanpa-tag (84.0 g)')));
+  p.run(27000);          // Tanpa scan: UNPAIRED, beban tanpa tag yang dianggap keluar.
+  assert.equal(p.events.WEIGHT_CHANGED_UNPAIRED, 2);
+  assert.equal(p.events.ITEM_REMOVED, undefined, 'A tetap di troli');
+  assert.deepEqual(p.fw.items.map((i) => i.uid), ['AA000001']);
+  p.fw.scenarioRemove('AA000001');
+  p.run(31000);
+  p.fw.scan('AA000001');  // Konfirmasi, lalu barang dimasukkan lagi.
+  p.fw.changeLoad(85);
+  p.fw.cart.set('AA000001', 85);
+  p.run(35000);
+  const added = payloadsOf(p, 'ITEM_ADDED');
+  assert.equal(added.length, 2);
+  assert.deepEqual([added[1].uid, added[1].match], ['AA000001', 'scan_before']);
+  assert.ok(p.lines.some((l) => l.includes('(dimasukkan lagi)')));
 });

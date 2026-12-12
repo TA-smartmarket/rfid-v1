@@ -234,3 +234,15 @@ test('REMOVAL_SCAN_NEEDED: cadangan tick bila event penutup hilang', () => {
   assert.match(n[0].message, /barang keluar/);
   assert.equal(t.pending, null);
 });
+
+test('matchTolerance max(10 g, 4%) dan match empty dari platform kosong', () => {
+  const t = fresh();
+  t.apply(pl('ITEM_ADDED', { uid: 'BB01', delta_g: 400 }), 0);
+  assert.deepEqual(codes(t.apply(pl('ITEM_REMOVED', { uid: 'BB01', delta_g: -415.5, match: 'weight' }), 1)), ['ITEM_REMOVED']);
+  t.apply(pl('ITEM_ADDED', { uid: 'BB01', delta_g: 400 }), 2);
+  assert.deepEqual(codes(t.apply(pl('ITEM_REMOVED', { uid: 'BB01', delta_g: -416.5 }), 3)), ['ITEM_REMOVED', 'REMOVED_MISMATCH']);
+  t.apply(pl('ITEM_ADDED', { uid: '14C03ECE', delta_g: 397.1 }), 4);
+  const n = t.apply(pl('ITEM_REMOVED', { uid: '14C03ECE', delta_g: -397.1, match: 'empty' }), 5);
+  assert.equal(n[0].message, 'Keluar: 14C03ECE (−397.1 g, platform kosong).');
+  assert.equal(t.items.size, 0);
+});

@@ -6,17 +6,19 @@ import { detectUptimeRollback } from './protocol.js';
 
 export const CHANGE_THRESHOLD_G = 20;   // Sama dengan firmware.
 export const TAG_TIMEOUT_MS = 10000;    // Sama dengan firmware.
-export const MATCH_TOLERANCE_G = 10;    // Sama dengan firmware: berat keluar vs berat masuk.
+export const MATCH_TOLERANCE_G = 10;    // Sama dengan firmware: max(10 g, 4% berat masuk).
+export const MATCH_TOLERANCE_PCT = 0.04;
 const PENDING_GRACE_MS = 2500;          // Cadangan jika TAG_TIMEOUT tidak sampai.
 
 // Selisih berat keluar terhadap berat masuk yang masih dianggap barang yang sama.
-export function matchTolerance() {
-  return MATCH_TOLERANCE_G;
+export function matchTolerance(weightG = 0) {
+  return Math.max(MATCH_TOLERANCE_G, MATCH_TOLERANCE_PCT * Math.abs(weightG));
 }
 
 // Cara firmware memasangkan barang keluar (field match).
 const MATCH_LABEL = {
   weight: 'berat cocok', scan_after: 'scan setelah angkat', scan_before: 'scan sebelum angkat',
+  empty: 'platform kosong',
 };
 const matchSuffix = (match) => (MATCH_LABEL[match] ? `, ${MATCH_LABEL[match]}` : '');
 
@@ -63,7 +65,7 @@ export class TrolleyState {
 
   // UID barang di keranjang yang berat masuknya cocok dengan penurunan dropG (positif).
   removalCandidates(dropG) {
-    return this.itemList.filter((i) => Math.abs(dropG - i.weightG) <= matchTolerance()).map((i) => i.uid);
+    return this.itemList.filter((i) => Math.abs(dropG - i.weightG) <= matchTolerance(i.weightG)).map((i) => i.uid);
   }
 
   pendingRemaining(now) {
@@ -187,7 +189,8 @@ export class TrolleyState {
         this.items.delete(uid);
         notes.push(note('success', p.event,
           `Keluar: ${uid} (−${removedG.toFixed(1)} g${matchSuffix(p.match)}).`, { uid, match: p.match ?? null }));
-        if (Math.abs(removedG - item.weightG) > matchTolerance()) {
+        // match "empty": delta = berat masuk (platform kosong), jadi tidak pernah selisih.
+        if (Math.abs(removedG - item.weightG) > matchTolerance(item.weightG)) {
           notes.push(note('warn', 'REMOVED_MISMATCH',
             `Berat keluar ${removedG.toFixed(1)} g beda dari saat masuk ${item.weightG.toFixed(1)} g. ` +
             'Mungkin barang lain ikut terangkat.', { uid }));

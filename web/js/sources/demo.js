@@ -7,9 +7,14 @@ import { fromHex } from '../net-config.js';
 
 const DEVICE_ID = 'TROLLEY_SENSOR_01';
 const THRESHOLD_G = 20;
-const MATCH_TOLERANCE_G = 10;     // Berat turun vs berat masuk (firmware MATCH_TOLERANCE_G).
+const MATCH_TOLERANCE_G = 10;     // Toleransi berat cocok: max(10 g, 4% berat masuk), seperti firmware.
+const MATCH_TOLERANCE_PCT = 0.04;
+const matchTolerance = (addedG) => Math.max(MATCH_TOLERANCE_G, MATCH_TOLERANCE_PCT * Math.abs(addedG));
 const CART_MAX = 32;
-const MATCH_LABEL = { weight: 'berat cocok', scan_after: 'scan setelah angkat', scan_before: 'scan sebelum angkat' };
+const MATCH_LABEL = {
+  weight: 'berat cocok', scan_after: 'scan setelah angkat', scan_before: 'scan sebelum angkat', empty: 'platform kosong',
+};
+const tagName = (uid) => uid || 'tanpa-tag';   // Entri daftar beban tanpa tag memakai uid ''.
 const STABLE_AFTER_MS = 1700;     // Jendela 10 sampel + STABLE_HOLD_MS.
 const TAG_TIMEOUT_MS = 10000;
 const LOG_INTERVAL_MS = 1000;
@@ -65,7 +70,8 @@ export class DemoFirmware {
     this.pending = null;            // { uid, referenceG, at }
     this.items = [];                // Daftar barang firmware: [{ uid, addedG }]
     this.removalWait = null;        // WAIT_TAG: { dropG, at, candidates: [uid] }
-    this.recentAuto = null;         // Keluar lewat berat cocok: { uid, at }
+    this.recentAuto = null;         // Keluar lewat berat cocok: { uid, weightG, at }
+    this.reAdd = null;              // Setelah scan konfirmasi: barang yang sama boleh masuk lagi.
     this.cart = new Map();          // uid -> berat yang diletakkan (untuk skenario)
     this.looseG = 0;                // Beban tanpa tag (skenario unpaired)
     this.queue = [];                // [{ at, run }]
@@ -160,6 +166,7 @@ export class DemoFirmware {
     }
     if (!this.pending && this.recentAuto && this.now - this.recentAuto.at < TAG_TIMEOUT_MS &&
         this.recentAuto.uid === uid) {
+      this.reAdd = { ...this.recentAuto, at: this.now };
       this.recentAuto = null;
       this.line(`[RFID] UID=${uid} sudah keluar (berat cocok); scan dianggap konfirmasi.`);
       return false;
@@ -183,7 +190,7 @@ export class DemoFirmware {
   // ---- Daftar barang firmware (cartAdd/cartRemove/cartClear di src/main.cpp) ----
 
   listAdd(uid, addedG) {
-    const existing = this.items.find((i) => i.uid === uid);
+    const existing = uid ? this.items.find((i) => i.uid === uid) : null;   // Beban tanpa tag tidak digabung.
     if (existing) {
       existing.addedG = addedG;
       this.line(`[KERANJANG] UID=${uid} sudah ada di daftar; berat diperbarui.`);
@@ -208,7 +215,7 @@ export class DemoFirmware {
   }
 
   printList() {
-    const list = this.items.map((i) => `${i.uid} ${f1(i.addedG)} g`).join(', ');
+    const list = this.items.map((i) => `${tagName(i.uid)} ${f1(i.addedG)} g`).join(', ');
     this.line(`[KERANJANG] ${this.items.length} barang${list ? `: ${list}` : ''}`);
   }
 
@@ -219,24 +226,61 @@ export class DemoFirmware {
     this.listRemove(uid);
   }
 
+  removeLoose() {
+    const i = this.items.findIndex((x) => x.uid === '');
+    if (i >= 0) this.items.splice(i, 1);
+  }
+
   closeRemovalWait() {
-    const { dropG } = this.removalWait;
+    const { dropG, candidates } = this.removalWait;
     this.removalWait = null;
+    if (candidates.includes('')) this.removeLoose();   // Anggap beban tanpa tag yang keluar.
     this.payload('WEIGHT_CHANGED_UNPAIRED', null, dropG);
+  }
+
+  // Kenaikan tanpa scan: barang yang dimasukkan lagi setelah scan konfirmasi menjadi ITEM_ADDED,
+  // selain itu UNPAIRED dan dicatat sebagai beban tanpa tag (handleRise() firmware).
+  handleRise(deltaG) {
+    const r = this.reAdd;
+    if (r && this.now - r.at < TAG_TIMEOUT_MS && Math.abs(deltaG - r.weightG) <= matchTolerance(r.weightG)) {
+      this.reAdd = null;
+      this.line(`\n*** [ITEM_ADDED] UID=${r.uid} | bertambah=${(deltaG / 1000).toFixed(3)} kg | ` +
+        `total=${(this.cleanWeightG / 1000).toFixed(3)} kg (dimasukkan lagi) ***`);
+      this.payload('ITEM_ADDED', r.uid, deltaG, 'scan_before');
+      this.listAdd(r.uid, deltaG);
+      return;
+    }
+    this.payload('WEIGHT_CHANGED_UNPAIRED', null, deltaG);
+    this.listAdd('', deltaG);
+  }
+
+  // Platform kosong: barang yang masih tercatat dikeluarkan dengan match "empty" (sweepEmptyPlatform()).
+  sweepEmpty() {
+    let removed = 0;
+    for (const item of [...this.items].reverse()) {
+      if (!item.uid) continue;
+      this.itemRemoved(item.uid, -item.addedG, 'empty');
+      removed += 1;
+    }
+    this.items = [];
+    this.line(`[KERANJANG] Platform kosong; daftar barang dikosongkan (${removed} barang dikeluarkan).`);
   }
 
   // Berat turun tanpa scan: satu kandidat keluar otomatis, beberapa minta scan, nol unpaired.
   handleDrop(deltaG) {
-    const candidates = this.items.filter((i) => Math.abs(-deltaG - i.addedG) <= MATCH_TOLERANCE_G);
-    if (candidates.length === 1) {
-      const { uid } = candidates[0];
+    const candidates = this.items.filter((i) => Math.abs(-deltaG - i.addedG) <= matchTolerance(i.addedG));
+    if (candidates.length === 1 && !candidates[0].uid) {
+      this.removeLoose();   // Hanya beban tanpa tag yang cocok: tetap tanpa pasangan.
+      this.payload('WEIGHT_CHANGED_UNPAIRED', null, deltaG);
+    } else if (candidates.length === 1) {
+      const { uid, addedG } = candidates[0];
       this.itemRemoved(uid, deltaG, 'weight');
-      this.recentAuto = { uid, at: this.now };
+      this.recentAuto = { uid, weightG: addedG, at: this.now };
     } else if (candidates.length >= 2) {
       this.removalWait = { dropG: deltaG, at: this.now, candidates: candidates.map((i) => i.uid) };
       this.payload('REMOVAL_SCAN_NEEDED', null, deltaG);
       this.line(`[RFID] Berat turun ${f1(-deltaG)} g; cocok dengan ${candidates.length} barang:` +
-        `${candidates.map((i) => ` ${i.uid} (${f1(i.addedG)} g)`).join('')}. ` +
+        `${candidates.map((i) => ` ${tagName(i.uid)} (${f1(i.addedG)} g)`).join('')}. ` +
         'Scan barang yang barusan diangkat dalam 10 detik.');
     } else {
       this.payload('WEIGHT_CHANGED_UNPAIRED', null, deltaG);
@@ -378,6 +422,7 @@ export class DemoFirmware {
     this.items = [];
     this.removalWait = null;
     this.recentAuto = null;
+    this.reAdd = null;
     this.baselineG = null;
     this.cal = null;
     this.boot();
@@ -646,7 +691,7 @@ export class DemoFirmware {
       if (!this.pending && !this.removalWait) {
         this.baselineG = w;   // Versi sederhana trackDrift().
         if (this.driftGPerMin !== 0) this.autoZero(w);
-        if (this.items.length && Math.abs(w) < THRESHOLD_G) this.listClear('Platform kosong');
+        if (this.items.length && Math.abs(w) < THRESHOLD_G) this.sweepEmpty();
       }
       return;
     }
@@ -666,7 +711,7 @@ export class DemoFirmware {
     } else {
       if (this.removalWait) this.closeRemovalWait();   // Perubahan baru menutup penurunan sebelumnya.
       if (delta < 0) this.handleDrop(delta);
-      else this.payload('WEIGHT_CHANGED_UNPAIRED', null, delta);
+      else this.handleRise(delta);
     }
     this.noiseG = savedNoise;
     this.baselineG = w;

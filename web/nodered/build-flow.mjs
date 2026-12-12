@@ -19,7 +19,7 @@ const kg = (g) => (typeof g === 'number' ? (g / 1000).toFixed(3) + ' kg' : '—'
 const QUIET = ['TELEMETRY', 'STATUS', 'PONG'];
 const RESULT = ['ITEM_ADDED', 'ITEM_REMOVED', 'TAG_TIMEOUT', 'RFID_SCAN_UNVERIFIED', 'REMOVAL_SCAN_NEEDED'];
 // Cara firmware memasangkan barang keluar (field match).
-const MATCH = { weight: 'berat cocok', scan_after: 'scan setelah angkat', scan_before: 'scan sebelum angkat' };
+const MATCH = { weight: 'berat cocok', scan_after: 'scan setelah angkat', scan_before: 'scan sebelum angkat', empty: 'platform kosong' };
 
 const st = flow.get('state') || { log: [], cart: [], sensor: null, status: null, rfid: null, source: null };
 const chart = [];

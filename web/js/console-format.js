@@ -32,6 +32,7 @@ export function payloadDetail(p) {
   if (p.event === 'REMOVAL_SCAN_NEEDED') parts.push('scan barang yang diangkat');
   if (p.match === 'weight') parts.push('berat cocok');
   else if (p.match === 'scan_after') parts.push('scan setelah angkat');
+  else if (p.match === 'empty') parts.push('platform kosong');
   if (isNum(p.delta_g)) parts.push(`${formatSignedKg(p.delta_g)} → ${formatKg(p.weight_g)}`);
   else if (isNum(p.weight_g)) parts.push(formatKg(p.weight_g));
   else if (!CAL_TEXT[p.event]) parts.push('berat belum valid');

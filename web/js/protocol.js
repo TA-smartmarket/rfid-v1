@@ -43,7 +43,7 @@ export class LineSplitter {
 }
 
 // Cara pencocokan barang masuk/keluar (field match). Log firmware lama tidak memilikinya.
-export const MATCH_VALUES = new Set(['scan_before', 'scan_after', 'weight']);
+export const MATCH_VALUES = new Set(['scan_before', 'scan_after', 'weight', 'empty']);
 
 const isNullableNumber = (v) => v === null || (typeof v === 'number' && Number.isFinite(v));
 const isNullableString = (v) => v === null || typeof v === 'string';
