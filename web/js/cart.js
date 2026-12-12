@@ -6,12 +6,19 @@ import { detectUptimeRollback } from './protocol.js';
 
 export const CHANGE_THRESHOLD_G = 20;   // Sama dengan firmware.
 export const TAG_TIMEOUT_MS = 10000;    // Sama dengan firmware.
+export const MATCH_TOLERANCE_G = 10;    // Sama dengan firmware: berat keluar vs berat masuk.
 const PENDING_GRACE_MS = 2500;          // Cadangan jika TAG_TIMEOUT tidak sampai.
 
-// Selisih berat yang masih dianggap barang yang sama (keluar vs masuk).
-export function weightTolerance(weightG) {
-  return Math.max(CHANGE_THRESHOLD_G, Math.abs(weightG) * 0.15);
+// Selisih berat keluar terhadap berat masuk yang masih dianggap barang yang sama.
+export function matchTolerance() {
+  return MATCH_TOLERANCE_G;
 }
+
+// Cara firmware memasangkan barang keluar (field match).
+const MATCH_LABEL = {
+  weight: 'berat cocok', scan_after: 'scan setelah angkat', scan_before: 'scan sebelum angkat',
+};
+const matchSuffix = (match) => (MATCH_LABEL[match] ? `, ${MATCH_LABEL[match]}` : '');
 
 function note(level, code, message, extra = {}) {
   return { level, code, message, ...extra };
@@ -22,7 +29,7 @@ export class TrolleyState {
     this.deviceId = deviceId;
     this.items = new Map();          // uid -> { uid, weightG, addedAt, seq, order }
     this.nextOrder = 1;
-    this.pending = null;             // { uid, mode: 'add'|'remove', startedAt }
+    this.pending = null;             // { uid, mode: 'add'|'remove'|'scan-out', startedAt, candidates? }
     this.status = {
       weightG: null, stable: false, calibrated: null, tared: null,
       hxOnline: null, noiseG: null, lastSeq: null, lastUptimeMs: null,
@@ -52,6 +59,11 @@ export class TrolleyState {
   get hasDiscrepancy() {
     const d = this.discrepancyG;
     return d !== null && Math.abs(d) >= CHANGE_THRESHOLD_G;
+  }
+
+  // UID barang di keranjang yang berat masuknya cocok dengan penurunan dropG (positif).
+  removalCandidates(dropG) {
+    return this.itemList.filter((i) => Math.abs(dropG - i.weightG) <= matchTolerance()).map((i) => i.uid);
   }
 
   pendingRemaining(now) {
@@ -163,20 +175,32 @@ export class TrolleyState {
         const removedG = Math.abs(p.delta_g);
         if (!item) {
           notes.push(note('warn', 'REMOVED_UNKNOWN',
-            `Keluar: ${uid} (−${removedG.toFixed(1)} g), tetapi UID ini tidak tercatat di keranjang.`,
-            { uid }));
+            `Keluar: ${uid} (−${removedG.toFixed(1)} g${matchSuffix(p.match)}), ` +
+            'tetapi UID ini tidak tercatat di keranjang.', { uid }));
           break;
         }
         this.items.delete(uid);
-        notes.push(note('success', p.event, `Keluar: ${uid} (−${removedG.toFixed(1)} g).`, { uid }));
-        if (Math.abs(removedG - item.weightG) > weightTolerance(item.weightG)) {
+        notes.push(note('success', p.event,
+          `Keluar: ${uid} (−${removedG.toFixed(1)} g${matchSuffix(p.match)}).`, { uid, match: p.match ?? null }));
+        if (Math.abs(removedG - item.weightG) > matchTolerance()) {
           notes.push(note('warn', 'REMOVED_MISMATCH',
             `Berat keluar ${removedG.toFixed(1)} g beda dari saat masuk ${item.weightG.toFixed(1)} g. ` +
             'Mungkin barang lain ikut terangkat.', { uid }));
         }
         break;
       }
+      case 'REMOVAL_SCAN_NEEDED': {
+        const dropG = Math.abs(p.delta_g ?? 0);
+        const candidates = this.removalCandidates(dropG);
+        this.pending = { uid: null, mode: 'scan-out', startedAt: now, deltaG: p.delta_g ?? null, candidates };
+        notes.push(note('warn', p.event,
+          `Berat turun ${dropG.toFixed(1)} g; cocok dengan ${candidates.length} barang` +
+          `${candidates.length ? `: ${candidates.join(', ')}` : ''}. Scan barang yang barusan diangkat.`,
+          { candidates }));
+        break;
+      }
       case 'WEIGHT_CHANGED_UNPAIRED':
+        if (this.pending?.mode === 'scan-out') this.pending = null;
         this.counters.unpaired += 1;
         notes.push(note('error', p.event,
           `Berat berubah ${p.delta_g > 0 ? '+' : ''}${(p.delta_g ?? 0).toFixed(1)} g tanpa scan tag.`));
@@ -210,9 +234,12 @@ export class TrolleyState {
   // Cadangan jika TAG_TIMEOUT hilang (mis. port terputus).
   tick(now) {
     if (this.pending && now - this.pending.startedAt > TAG_TIMEOUT_MS + PENDING_GRACE_MS) {
-      const uid = this.pending.uid;
+      const { uid, mode } = this.pending;
       this.pending = null;
       this.version += 1;
+      if (mode === 'scan-out') {
+        return [note('warn', 'PENDING_EXPIRED', 'Permintaan scan barang keluar dianggap selesai tanpa event.')];
+      }
       return [note('warn', 'PENDING_EXPIRED', `Scan ${uid} dianggap selesai tanpa event.`, { uid })];
     }
     return [];

@@ -162,3 +162,75 @@ test('TrolleyStore memisahkan troli dan meneruskan log sensor', () => {
   assert.equal(back.activeId, 'TROLLEY_SENSOR_01');
   assert.equal(TrolleyStore.fromJSON(null).activeId, null);
 });
+
+test('keluar berat cocok: pesan menyebut cara pencocokan', () => {
+  const t = fresh();
+  t.apply(pl('ITEM_ADDED', { uid: '14C03ECE', delta_g: 373, match: 'scan_before' }), 0);
+  const n = t.apply(pl('ITEM_REMOVED', { uid: '14C03ECE', delta_g: -377.8, match: 'weight' }), 1);
+  assert.deepEqual(codes(n), ['ITEM_REMOVED']);
+  assert.equal(n[0].message, 'Keluar: 14C03ECE (−377.8 g, berat cocok).');
+  assert.equal(n[0].match, 'weight');
+  assert.equal(t.items.size, 0);
+  t.apply(pl('ITEM_ADDED', { uid: 'AA01', delta_g: 100 }), 2);
+  assert.match(t.apply(pl('ITEM_REMOVED', { uid: 'AA01', delta_g: -100, match: 'scan_after' }), 3)[0].message,
+    /scan setelah angkat\)\.$/);
+  t.apply(pl('ITEM_ADDED', { uid: 'AA01', delta_g: 100 }), 4);
+  assert.match(t.apply(pl('ITEM_REMOVED', { uid: 'AA01', delta_g: -100, match: 'scan_before' }), 5)[0].message,
+    /scan sebelum angkat\)\.$/);
+});
+
+test('matchTolerance 10 g sama dengan firmware; REMOVED_MISMATCH di atasnya', () => {
+  const t = fresh();
+  t.apply(pl('ITEM_ADDED', { uid: 'AA01', delta_g: 100 }), 0);
+  assert.deepEqual(codes(t.apply(pl('ITEM_REMOVED', { uid: 'AA01', delta_g: -110 }), 1)), ['ITEM_REMOVED']);
+  t.apply(pl('ITEM_ADDED', { uid: 'AA01', delta_g: 100 }), 2);
+  assert.deepEqual(codes(t.apply(pl('ITEM_REMOVED', { uid: 'AA01', delta_g: -110.5 }), 3)),
+    ['ITEM_REMOVED', 'REMOVED_MISMATCH']);
+});
+
+test('REMOVAL_SCAN_NEEDED: pending scan-out dengan kandidat, selesai saat ITEM_REMOVED', () => {
+  const t = fresh();
+  t.apply(pl('ITEM_ADDED', { uid: '10111213', delta_g: 85 }), 0);
+  t.apply(pl('ITEM_ADDED', { uid: '20212223', delta_g: 95 }), 1);
+  t.apply(pl('ITEM_ADDED', { uid: '30313233', delta_g: 400 }), 2);
+  const n = t.apply(pl('REMOVAL_SCAN_NEEDED', { weight_g: 495, delta_g: -85 }), 1000);
+  assert.deepEqual(codes(n), ['REMOVAL_SCAN_NEEDED']);
+  assert.equal(n[0].level, 'warn');
+  assert.deepEqual(n[0].candidates, ['10111213', '20212223']);
+  assert.match(n[0].message, /^Berat turun 85\.0 g; cocok dengan 2 barang: 10111213, 20212223\. Scan barang/);
+  assert.equal(t.pending.mode, 'scan-out');
+  assert.equal(t.pending.uid, null);
+  assert.deepEqual(t.pending.candidates, ['10111213', '20212223']);
+  assert.equal(t.pendingRemaining(4000), 7000);
+  t.apply(pl('ITEM_REMOVED', { uid: '10111213', delta_g: -85, match: 'scan_after' }), 3000);
+  assert.equal(t.pending, null);
+  assert.deepEqual(t.itemList.map((i) => i.uid), ['20212223', '30313233']);
+});
+
+test('REMOVAL_SCAN_NEEDED: UNPAIRED menutup pending; scan UID lain memulai pending baru', () => {
+  const t = fresh();
+  t.apply(pl('ITEM_ADDED', { uid: '10111213', delta_g: 85 }), 0);
+  t.apply(pl('ITEM_ADDED', { uid: '20212223', delta_g: 95 }), 1);
+  t.apply(pl('REMOVAL_SCAN_NEEDED', { delta_g: -85 }), 1000);
+  t.apply(pl('WEIGHT_CHANGED_UNPAIRED', { delta_g: -85 }), 2000);
+  assert.equal(t.pending, null);
+  assert.equal(t.counters.unpaired, 1);
+  assert.equal(t.items.size, 2, 'barang tetap; dihapus manual');
+  t.apply(pl('REMOVAL_SCAN_NEEDED', { delta_g: -95 }), 3000);
+  t.apply(pl('WEIGHT_CHANGED_UNPAIRED', { delta_g: -95 }), 4000);
+  t.apply(pl('RFID_SCAN', { uid: '30313233' }), 4001);
+  assert.equal(t.pending.mode, 'add');
+  assert.equal(t.pending.uid, '30313233');
+});
+
+test('REMOVAL_SCAN_NEEDED: cadangan tick bila event penutup hilang', () => {
+  const t = fresh();
+  t.apply(pl('ITEM_ADDED', { uid: 'AA01', delta_g: 85 }), 0);
+  t.apply(pl('ITEM_ADDED', { uid: 'AA02', delta_g: 86 }), 1);
+  t.apply(pl('REMOVAL_SCAN_NEEDED', { delta_g: -85 }), 1000);
+  assert.deepEqual(t.tick(12000), []);
+  const n = t.tick(13600);
+  assert.deepEqual(codes(n), ['PENDING_EXPIRED']);
+  assert.match(n[0].message, /barang keluar/);
+  assert.equal(t.pending, null);
+});

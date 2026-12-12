@@ -239,3 +239,17 @@ test('replay bridge kosong: endReplay aman tanpa event', () => {
   assert.equal(s.lastEvent, null);
   assert.equal(s.pending, null);
 });
+
+test('REMOVAL_SCAN_NEEDED: pending scan-out bertahan walau scan_pending=tidak', () => {
+  const { state, marks } = run([payload('REMOVAL_SCAN_NEEDED', { delta_g: -85 }), SENSOR_STABLE, SENSOR_STABLE]);
+  assert.deepEqual(state.pending, { uid: null, mode: 'scan-out', startedAt: 100 });
+  assert.equal(marks.filter((m) => m.kind === 'event')[0].event, 'REMOVAL_SCAN_NEEDED');
+});
+
+for (const [event, fields] of [['ITEM_REMOVED', { uid: 'AA11', delta_g: -85, match: 'scan_after' }],
+  ['WEIGHT_CHANGED_UNPAIRED', { delta_g: -85 }]]) {
+  test(`pending scan-out ditutup oleh ${event}`, () => {
+    const { state } = run([payload('REMOVAL_SCAN_NEEDED', { delta_g: -85 }), payload(event, { seq: 2, ...fields })]);
+    assert.equal(state.pending, null);
+  });
+}

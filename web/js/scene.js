@@ -330,7 +330,7 @@ export class TrolleyScene {
   }
 
   // vm.items: [{ uid, radius, color, labelHtml, variant: 'item'|'loose', alert: bool }]
-  // vm.pending: { uid, mode, color, remainingMs } | null
+  // vm.pending: { uid, mode: 'add'|'remove'|'scan-out', name, color, remainingMs } | null
   // vm.trolley: { html }
   update(vm) {
     const layoutInput = vm.items.map((i) => ({ uid: i.uid, radius: i.radius }));
@@ -377,8 +377,11 @@ export class TrolleyScene {
     if (vm.pending) {
       this.pendingTag.hidden = false;
       const secs = Math.ceil(vm.pending.remainingMs / 1000);
-      const html = `<b>${vm.pending.mode === 'remove' ? 'MENUNGGU BARANG DIANGKAT' : 'MENUNGGU BARANG MASUK'}</b>` +
-        `<span>${escapeHtml(vm.pending.name)} · ${escapeHtml(vm.pending.uid)}</span><span class="count">${secs} dtk</span>`;
+      const title = { remove: 'MENUNGGU BARANG DIANGKAT', 'scan-out': 'BERAT TURUN · SCAN BARANG YANG DIANGKAT' }[
+        vm.pending.mode] ?? 'MENUNGGU BARANG MASUK';
+      // scan-out: uid null, name berisi kandidat; banner berjangkar ke troli.
+      const detail = vm.pending.uid ? `${vm.pending.name} · ${vm.pending.uid}` : vm.pending.name;
+      const html = `<b>${title}</b><span>${escapeHtml(detail)}</span><span class="count">${secs} dtk</span>`;
       if (html !== this.pendingHtml) {
         this.pendingHtml = html;
         this.pendingTag.innerHTML = html;

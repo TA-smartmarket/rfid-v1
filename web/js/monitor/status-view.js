@@ -8,6 +8,7 @@ export const MONITOR_MARKERS = {
   ITEM_ADDED: { glyph: '+', role: '--status-ok', ink, label: 'barang masuk' },
   ITEM_REMOVED: { glyph: '−', role: '--status-warn', ink, label: 'barang keluar' },
   WEIGHT_CHANGED_UNPAIRED: { glyph: '!', role: '--status-danger', ink, label: 'berubah tanpa scan' },
+  REMOVAL_SCAN_NEEDED: { glyph: '?', role: '--status-warn', ink, label: 'minta scan' },
   TARE: { glyph: 'T', role: '--status-info', ink, label: 'tare' },
   CAL: { glyph: 'C', role: '--status-info', ink, label: 'kalibrasi' },
   SATURATION: { glyph: 'S', role: '--status-danger', ink, label: 'saturasi hx711' },
@@ -35,6 +36,9 @@ export function markToChartEvent(mark, labelUid = (uid) => uid) {
     if (ITEM_EVENTS.has(mark.event)) {
       const who = mark.uid ? labelUid(mark.uid) : 'tanpa tag';
       return { type: mark.event, text: `${who} ${formatSignedG(mark.deltaG)}` };
+    }
+    if (mark.event === 'REMOVAL_SCAN_NEEDED') {
+      return { type: mark.event, text: `${formatSignedG(mark.deltaG)} · scan` };
     }
     const type = EVENT_MARKER[mark.event];
     return type ? { type, text: '' } : null;
@@ -79,11 +83,12 @@ export function sessionChartData(session, gapMs, labelUid = undefined) {
 const EVENT_LEVEL = {
   ITEM_ADDED: 'ok', ITEM_REMOVED: 'ok', TARE_OK: 'ok', CALIBRATION_OK: 'ok', RFID_SCAN: 'info',
   WEIGHT_CHANGED_UNPAIRED: 'warn', TAG_TIMEOUT: 'warn', RFID_BUSY: 'warn', RFID_SCAN_UNVERIFIED: 'warn',
-  RFID_INVALID: 'warn', HX711_SATURATION: 'danger', HX711_TIMEOUT: 'danger', RFID_OFFLINE: 'danger',
+  RFID_INVALID: 'warn', REMOVAL_SCAN_NEEDED: 'warn', HX711_SATURATION: 'danger', HX711_TIMEOUT: 'danger', RFID_OFFLINE: 'danger',
 };
 const EVENT_GLYPH = {
   ITEM_ADDED: '+', ITEM_REMOVED: '−', WEIGHT_CHANGED_UNPAIRED: '!', TARE_OK: 'T', CALIBRATION_OK: 'C',
   HX711_SATURATION: 'S', HX711_TIMEOUT: 'X', RFID_SCAN: '→', RFID_BUSY: '✕', TAG_TIMEOUT: '✕',
+  REMOVAL_SCAN_NEEDED: '?',
 };
 
 // Baris log event; null untuk mark yang sudah terwakili baris lain.

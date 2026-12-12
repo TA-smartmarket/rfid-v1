@@ -141,11 +141,12 @@ function handleNotes(notes) {
     ui.log(n);
     const toastCodes = ['ITEM_ADDED', 'ITEM_REMOVED', 'WEIGHT_CHANGED_UNPAIRED', 'REBOOT',
       'HX711_TIMEOUT', 'HX711_SATURATION', 'REMOVED_MISMATCH', 'REMOVED_UNKNOWN', 'DUPLICATE_UID',
-      'TAG_TIMEOUT', 'RFID_BUSY', 'RFID_SCAN_UNVERIFIED', 'RFID_INVALID', 'RFID_OFFLINE'];
+      'TAG_TIMEOUT', 'RFID_BUSY', 'RFID_SCAN_UNVERIFIED', 'RFID_INVALID', 'RFID_OFFLINE',
+      'REMOVAL_SCAN_NEEDED'];
     if (toastCodes.includes(n.code)) ui.toast(withProductName(n));
     if (n.code === 'ITEM_ADDED') beep('add');
     else if (n.code === 'ITEM_REMOVED') beep('remove');
-    else if (n.level === 'error') beep('alert');
+    else if (n.level === 'error' || n.code === 'REMOVAL_SCAN_NEEDED') beep('alert');
   }
   if (notes.length) {
     dirty = true;
@@ -155,10 +156,21 @@ function handleNotes(notes) {
 
 // Ganti UID dengan nama produk di pesan toast agar mudah dibaca.
 function withProductName(note) {
+  if (note.candidates) {
+    let message = note.message;
+    for (const uid of note.candidates) message = message.replace(uid, productLabel(uid));
+    return { ...note, message };
+  }
   if (!note.uid) return note;
   const info = catalog.lookup(note.uid);
   if (!info.known) return note;
   return { ...note, message: note.message.replace(note.uid, `${info.name} (${note.uid})`) };
+}
+
+// "Nama (UID)" bila terdaftar di katalog lokal, selain itu UID saja.
+function productLabel(uid) {
+  const info = catalog.lookup(uid);
+  return info.known ? `${info.name} (${uid})` : uid;
 }
 
 function onData(text) {
@@ -324,10 +336,20 @@ function trolleyViewModel(t, now) {
   else if (s.weightG === null) subText = s.tared === false ? 'kosongkan platform lalu kirim TARE' : 'berat belum valid';
   else subText = `${s.stable ? 'stabil' : 'bergerak'} · diperbarui ${formatAgo(age)}`;
 
-  const pending = t.pending ? {
-    uid: t.pending.uid, mode: t.pending.mode, name: catalog.lookup(t.pending.uid).name,
-    remainingMs: t.pendingRemaining(now), color: colorForUid(t.pending.uid).hex,
-  } : null;
+  let pending = null;
+  if (t.pending?.mode === 'scan-out') {
+    // Berat turun dan cocok dengan beberapa barang: firmware menunggu scan barang yang diangkat.
+    const candidates = t.pending.candidates;
+    pending = {
+      uid: null, mode: 'scan-out', name: candidates.map(productLabel).join(' / ') || 'barang di troli',
+      remainingMs: t.pendingRemaining(now), color: colorForUid(candidates[0] ?? '00').hex,
+    };
+  } else if (t.pending) {
+    pending = {
+      uid: t.pending.uid, mode: t.pending.mode, name: catalog.lookup(t.pending.uid).name,
+      remainingMs: t.pendingRemaining(now), color: colorForUid(t.pending.uid).hex,
+    };
+  }
 
   return {
     deviceId: t.deviceId,

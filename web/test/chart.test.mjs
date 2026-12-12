@@ -17,7 +17,10 @@ test('chart: bawaan sama dengan dashboard 3D', () => {
   assert.equal(defaultFormat(null), 'berat belum valid');
   assert.equal(defaultFormat(250), formatKg(250));
   assert.equal(DEFAULT_FONT, 'system-ui, sans-serif');
-  assert.deepEqual(Object.keys(DEFAULT_MARKERS), ['ITEM_ADDED', 'ITEM_REMOVED', 'WEIGHT_CHANGED_UNPAIRED']);
+  assert.deepEqual(Object.keys(DEFAULT_MARKERS),
+    ['ITEM_ADDED', 'ITEM_REMOVED', 'WEIGHT_CHANGED_UNPAIRED', 'REMOVAL_SCAN_NEEDED']);
+  assert.deepEqual(DEFAULT_MARKERS.REMOVAL_SCAN_NEEDED,
+    { glyph: '?', role: '--status-warn', ink: '--text-on-accent', label: 'Minta scan' });
   assert.deepEqual(DEFAULT_MARKERS.ITEM_REMOVED, { glyph: '−', role: '--status-serious', ink: '#0b0b0b', label: 'Barang keluar' });
 });
 

@@ -13,6 +13,7 @@ export const DEFAULT_MARKERS = {
   ITEM_ADDED: { glyph: '+', role: '--status-good', ink: '#ffffff', label: 'Barang masuk' },
   ITEM_REMOVED: { glyph: '−', role: '--status-serious', ink: '#0b0b0b', label: 'Barang keluar' },
   WEIGHT_CHANGED_UNPAIRED: { glyph: '!', role: '--status-critical', ink: '#ffffff', label: 'Berubah tanpa scan' },
+  REMOVAL_SCAN_NEEDED: { glyph: '?', role: '--status-warn', ink: '--text-on-accent', label: 'Minta scan' },
 };
 
 export const DEFAULT_FONT = 'system-ui, sans-serif';

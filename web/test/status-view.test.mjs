@@ -18,7 +18,7 @@ test('formatSignedG', () => {
 
 test('penanda grafik: setiap jenis di spec 7.1 punya glyph dan label', () => {
   const glyphs = Object.values(MONITOR_MARKERS).map((m) => m.glyph).sort();
-  assert.deepEqual(glyphs, ['!', '+', 'C', 'R', 'S', 'T', 'X', '·', '−'].sort());
+  assert.deepEqual(glyphs, ['!', '+', '?', 'C', 'R', 'S', 'T', 'X', '·', '−'].sort());
   for (const m of Object.values(MONITOR_MARKERS)) {
     assert.ok(m.label && m.role.startsWith('--') && m.ink.startsWith('--'));
   }
@@ -115,4 +115,13 @@ test('chipStates: fault HX711 lebih penting daripada hx711_online', () => {
   assert.equal(chip(chipStates({ ...s, fault: 'saturation' }, 0), 'hx711').value, 'saturasi');
   assert.equal(chip(chipStates({ ...s, fault: 'timeout' }, 0), 'hx711').value, 'timeout');
   assert.deepEqual(chip(chipStates({ ...s, hxOnline: false }, 0), 'hx711'), { key: 'hx711', label: 'HX711', value: 'offline', tone: 'danger' });
+});
+
+test('markToChartEvent dan describeMark: REMOVAL_SCAN_NEEDED', () => {
+  const m = ev('REMOVAL_SCAN_NEEDED', { deltaG: -85 });
+  assert.deepEqual(markToChartEvent(m), { type: 'REMOVAL_SCAN_NEEDED', text: '−85.0 g · scan' });
+  assert.equal(MONITOR_MARKERS.REMOVAL_SCAN_NEEDED.label, 'minta scan');
+  const line = describeMark(m);
+  assert.equal(line.glyph, '?');
+  assert.equal(line.level, 'warn');
 });

@@ -33,7 +33,9 @@ test('console-format: TELEMETRY ringkas dan dapat disembunyikan', () => {
 
 test('console-format: level warna per event', () => {
   for (const e of ['ITEM_ADDED', 'ITEM_REMOVED', 'TARE_OK', 'CALIBRATION_OK']) assert.equal(levelOf(e), 'ok');
-  for (const e of ['RFID_INVALID', 'RFID_BUSY', 'RFID_SCAN_UNVERIFIED', 'TAG_TIMEOUT', 'CAL_ABORTED']) assert.equal(levelOf(e), 'warn');
+  for (const e of ['RFID_INVALID', 'RFID_BUSY', 'RFID_SCAN_UNVERIFIED', 'TAG_TIMEOUT', 'CAL_ABORTED', 'REMOVAL_SCAN_NEEDED']) {
+    assert.equal(levelOf(e), 'warn');
+  }
   for (const e of ['WEIGHT_CHANGED_UNPAIRED', 'HX711_TIMEOUT', 'HX711_SATURATION', 'RFID_OFFLINE']) assert.equal(levelOf(e), 'error');
   for (const e of ['RFID_SCAN', 'TELEMETRY', 'STATUS', 'PONG', 'CAL_STARTED']) assert.equal(levelOf(e), 'info');
 });
@@ -64,4 +66,14 @@ test('console-format: log, banner boot, JSON rusak, baris kosong, gema perintah'
   assert.equal(fmt('   '), null);
   const echo = formatConsoleLine(' T ', null, T, { echo: true });
   assert.deepEqual([echo.kind, echo.seq, echo.head, echo.hidden], ['echo', '>', 'T', null]);
+});
+
+test('console-format: keluar berat cocok dan minta scan', () => {
+  const removed = fmt(json({ event: 'ITEM_REMOVED', uid: '14C03ECE', weight_g: 215.6, delta_g: -377.8, match: 'weight' }));
+  assert.equal(removed.body, '14C03ECE · berat cocok · −0.378 kg → 0.216 kg');
+  const after = fmt(json({ event: 'ITEM_REMOVED', uid: '10111213', weight_g: 95, delta_g: -85, match: 'scan_after' }));
+  assert.match(after.body, /^10111213 · scan setelah angkat · /);
+  const ask = fmt(json({ event: 'REMOVAL_SCAN_NEEDED', weight_g: 95, delta_g: -85, match: null }));
+  assert.equal(ask.level, 'warn');
+  assert.equal(ask.body, 'scan barang yang diangkat · −0.085 kg → 0.095 kg');
 });

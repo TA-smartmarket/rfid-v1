@@ -8,8 +8,10 @@ import { detectUptimeRollback, parseCalibrationFactor } from '../protocol.js';
 // Payload rutin; tidak dicatat sebagai event.
 const ROUTINE_EVENTS = new Set(['TELEMETRY', 'STATUS', 'PONG']);
 // Event yang membuat firmware membatalkan atau menyelesaikan scan yang menunggu.
+// WEIGHT_CHANGED_UNPAIRED menutup permintaan scan barang keluar (mode scan-out).
 const PENDING_END_EVENTS = new Set([
   'ITEM_ADDED', 'ITEM_REMOVED', 'TAG_TIMEOUT', 'HX711_SATURATION', 'HX711_TIMEOUT',
+  'WEIGHT_CHANGED_UNPAIRED',
 ]);
 const FAULT_BY_EVENT = { HX711_SATURATION: 'saturation', HX711_TIMEOUT: 'timeout' };
 // Log firmware yang menandakan HX711 kembali mengirim sampel normal.
@@ -69,7 +71,8 @@ function applySensor(s, sensor, nowMs) {
   s.stable = sensor.stable;
   s.scanPending = sensor.scanPending;
   s.lastSensorAt = nowMs;
-  if (!sensor.scanPending) s.pending = null;
+  // scan_pending di [SENSOR] hanya untuk scan yang menunggu berat, bukan permintaan scan keluar.
+  if (!sensor.scanPending && s.pending?.mode !== 'scan-out') s.pending = null;
 }
 
 function applyPayload(s, p, marks, nowMs) {
@@ -91,6 +94,7 @@ function applyPayload(s, p, marks, nowMs) {
   });
 
   if (event === 'RFID_SCAN') s.pending = { uid, startedAt: nowMs };
+  else if (event === 'REMOVAL_SCAN_NEEDED') s.pending = { uid: null, mode: 'scan-out', startedAt: nowMs };
   else if (PENDING_END_EVENTS.has(event)) s.pending = null;
   if (FAULT_BY_EVENT[event]) s.fault = FAULT_BY_EVENT[event];
   if (event === 'TARE_OK') marks.push({ kind: 'tare', t: nowMs });

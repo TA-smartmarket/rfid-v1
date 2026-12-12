@@ -113,3 +113,24 @@ test('KNOWN_EVENTS memuat event wizard kalibrasi; payload wizard sah', () => {
     assert.equal(parseLine(line).kind, 'payload', e);
   }
 });
+
+test('validatePayload: field match opsional, null, atau tiga nilai sah', () => {
+  const base = JSON.parse(ADDED);
+  assert.equal(validatePayload(base), null, 'log lama tanpa match');
+  for (const match of [null, 'scan_before', 'scan_after', 'weight']) {
+    assert.equal(validatePayload({ ...base, match }), null, String(match));
+  }
+  assert.equal(validatePayload({ ...base, match: 'tebak' }), 'match tidak sah');
+  assert.equal(validatePayload({ ...base, match: 1 }), 'match tidak sah');
+});
+
+test('REMOVAL_SCAN_NEEDED dikenal dan sah tanpa uid', () => {
+  assert.ok(KNOWN_EVENTS.has('REMOVAL_SCAN_NEEDED'));
+  const line = '{"device_id":"TROLLEY_SENSOR_01","seq":8,"uptime_ms":17304,"event":"REMOVAL_SCAN_NEEDED",' +
+    '"uid":null,"weight_g":95.0,"delta_g":-85.0,"match":null,"stable":true,"calibrated":true,"tared":true,' +
+    '"hx711_online":true,"simulated":true,"delivered":false,"transport":"serial_placeholder"}';
+  const r = parseLine(line);
+  assert.equal(r.kind, 'payload');
+  assert.equal(r.payload.event, 'REMOVAL_SCAN_NEEDED');
+  assert.equal(r.payload.delta_g, -85);
+});

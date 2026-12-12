@@ -152,13 +152,18 @@ function render() {
   $('lastEvent').textContent = lastText;
 
   const pending = $('pendingLine');
-  if (s.pending) {
+  // Permintaan scan keluar disembunyikan bila event penutupnya hilang (cadangan 2,5 dtk).
+  const scanOut = s.pending?.mode === 'scan-out' && now - s.pending.startedAt <= TAG_TIMEOUT_MS + 2500;
+  const showPending = Boolean(s.pending) && (s.pending.mode !== 'scan-out' || scanOut);
+  if (showPending) {
     const left = Math.max(0, Math.ceil((TAG_TIMEOUT_MS - (now - s.pending.startedAt)) / 1000));
-    pending.textContent = `scan ${s.pending.uid ?? ''} · menunggu perubahan berat · ${left} dtk`;
+    pending.textContent = scanOut
+      ? `berat turun · scan barang yang diangkat · ${left} dtk`
+      : `scan ${s.pending.uid ?? ''} · menunggu perubahan berat · ${left} dtk`;
   } else if (s.scanPending) {
     pending.textContent = 'scan menunggu perubahan berat';
   }
-  pending.hidden = !s.pending && !s.scanPending;
+  pending.hidden = !showPending && !s.scanPending;
   panel.tick(now);
 }
 setInterval(render, 500);

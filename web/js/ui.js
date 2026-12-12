@@ -67,9 +67,11 @@ export class Dashboard {
       const p = vm.pending;
       el.pendingBox.classList.remove('hidden');
       const pct = Math.max(0, Math.min(100, (p.remainingMs / 10000) * 100));
-      el.pendingBox.innerHTML =
-        `<div><b>${p.mode === 'remove' ? 'Angkat' : 'Masukkan'}</b> ${escapeHtml(p.name)} ` +
-        `<code>${escapeHtml(p.uid)}</code> · ${Math.ceil(p.remainingMs / 1000)} dtk</div>` +
+      const secs = Math.ceil(p.remainingMs / 1000);
+      el.pendingBox.innerHTML = (p.mode === 'scan-out'
+        ? `<div><b>BERAT TURUN · SCAN BARANG YANG DIANGKAT</b> kandidat: ${escapeHtml(p.name)} · ${secs} dtk</div>`
+        : `<div><b>${p.mode === 'remove' ? 'Angkat' : 'Masukkan'}</b> ${escapeHtml(p.name)} ` +
+          `<code>${escapeHtml(p.uid)}</code> · ${secs} dtk</div>`) +
         `<div class="bar"><i style="width:${pct}%"></i></div>`;
     } else {
       el.pendingBox.classList.add('hidden');

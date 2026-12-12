@@ -3,7 +3,7 @@
 
 export const KNOWN_EVENTS = new Set([
   'RFID_SCAN', 'RFID_SCAN_UNVERIFIED', 'RFID_BUSY', 'RFID_INVALID', 'RFID_OFFLINE',
-  'ITEM_ADDED', 'ITEM_REMOVED', 'WEIGHT_CHANGED_UNPAIRED', 'TAG_TIMEOUT',
+  'ITEM_ADDED', 'ITEM_REMOVED', 'WEIGHT_CHANGED_UNPAIRED', 'TAG_TIMEOUT', 'REMOVAL_SCAN_NEEDED',
   'HX711_TIMEOUT', 'HX711_SATURATION',
   'TELEMETRY', 'STATUS', 'PONG', 'TARE_OK', 'CALIBRATION_OK',
   'CAL_STARTED', 'CAL_ZERO_OK', 'CAL_LOAD_OK', 'CAL_ABORTED',
@@ -42,6 +42,9 @@ export class LineSplitter {
   }
 }
 
+// Cara pencocokan barang masuk/keluar (field match). Log firmware lama tidak memilikinya.
+export const MATCH_VALUES = new Set(['scan_before', 'scan_after', 'weight']);
+
 const isNullableNumber = (v) => v === null || (typeof v === 'number' && Number.isFinite(v));
 const isNullableString = (v) => v === null || typeof v === 'string';
 
@@ -55,6 +58,7 @@ export function validatePayload(p) {
   if (p.uid && !/^[0-9A-F]{2,20}$/i.test(p.uid)) return 'format uid tidak sah';
   if (!isNullableNumber(p.weight_g ?? null)) return 'weight_g tidak sah';
   if (!isNullableNumber(p.delta_g ?? null)) return 'delta_g tidak sah';
+  if (p.match !== undefined && p.match !== null && !MATCH_VALUES.has(p.match)) return 'match tidak sah';
   if ((p.event === 'ITEM_ADDED' || p.event === 'ITEM_REMOVED') &&
       (!p.uid || typeof p.delta_g !== 'number')) {
     return `${p.event} tanpa uid/delta_g`;

@@ -69,28 +69,28 @@ Setiap fase kode diawali skeleton dan TODO yang disetujui pemilik.
 
 ### Tugas 7: Parser dan keranjang
 **Kriteria:**
-- [ ] `protocol.js`: `REMOVAL_SCAN_NEEDED` dikenal; `match` boleh tidak ada, `null`, atau tiga nilai sah; nilai lain ditolak.
-- [ ] `cart.js`: `MATCH_TOLERANCE_G = 10` dan `matchTolerance()` menggantikan `weightTolerance()`; `REMOVAL_SCAN_NEEDED` membuat pending `scan-out` dengan kandidat dari keranjang; pending selesai pada `ITEM_REMOVED` atau `WEIGHT_CHANGED_UNPAIRED`; pesan keluar menyebut "berat cocok", "scan setelah angkat", atau "scan sebelum angkat".
+- [x] `protocol.js`: `REMOVAL_SCAN_NEEDED` dikenal; `match` boleh tidak ada, `null`, atau tiga nilai sah; nilai lain ditolak.
+- [x] `cart.js`: `MATCH_TOLERANCE_G = 10` dan `matchTolerance()` menggantikan `weightTolerance()`; `REMOVAL_SCAN_NEEDED` membuat pending `scan-out` dengan kandidat dari keranjang; pending selesai pada `ITEM_REMOVED` atau `WEIGHT_CHANGED_UNPAIRED`; pesan keluar menyebut "berat cocok", "scan setelah angkat", atau "scan sebelum angkat".
 **Verifikasi:** `protocol.test.mjs`, `cart.test.mjs`. **Ketergantungan:** 6 (kontrak). **Ukuran:** S
 **File:** `web/js/protocol.js`, `web/js/cart.js`, `web/test/protocol.test.mjs`, `web/test/cart.test.mjs`
 
 ### Tugas 8: Banner pending dan toast
 **Kriteria:**
-- [ ] Banner mode `scan-out` di panel dan di 3D menampilkan "BERAT TURUN · SCAN BARANG YANG DIANGKAT" beserta nama kandidat; banner 3D berjangkar ke troli.
-- [ ] `REMOVAL_SCAN_NEEDED` memunculkan toast dan bunyi peringatan yang sudah ada.
+- [x] Banner mode `scan-out` di panel dan di 3D menampilkan "BERAT TURUN · SCAN BARANG YANG DIANGKAT" beserta nama kandidat; banner 3D berjangkar ke troli.
+- [x] `REMOVAL_SCAN_NEEDED` memunculkan toast dan bunyi peringatan yang sudah ada.
 **Verifikasi:** `npm test`; diperiksa visual di tugas 11. **Ketergantungan:** 7. **Ukuran:** S
 **File:** `web/js/main.js`, `web/js/ui.js`, `web/js/scene.js`
 
 ### Tugas 9: Konsol, grafik, dan monitor
 **Kriteria:**
-- [ ] `console-format.js`: `REMOVAL_SCAN_NEEDED` berlevel warn.
-- [ ] `chart.js` dan `monitor/status-view.js`: penanda `?` berlabel "Minta scan"; `monitor/sensor-state.js` mengenali event ini.
+- [x] `console-format.js`: `REMOVAL_SCAN_NEEDED` berlevel warn.
+- [x] `chart.js` dan `monitor/status-view.js`: penanda `?` berlabel "Minta scan"; `monitor/sensor-state.js` mengenali event ini.
 **Verifikasi:** `console-format.test.mjs`, `chart.test.mjs`, `status-view.test.mjs`, `sensor-state.test.mjs`. **Ketergantungan:** 7. **Ukuran:** M
 **File:** `web/js/console-format.js`, `web/js/chart.js`, `web/js/monitor/status-view.js`, `web/js/monitor/sensor-state.js` (+ tes terkait)
 
 ### Titik cek C
-- [ ] `npm test` lulus.
-- [ ] Commit: "feat(web): keranjang mengikuti keluar berat cocok dan minta scan".
+- [x] `npm test` lulus.
+- [x] Commit: "feat(web): keranjang mengikuti keluar berat cocok dan minta scan".
 
 ## Fase 4: Simulator dan Node-RED
 

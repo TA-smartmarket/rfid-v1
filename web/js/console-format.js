@@ -4,7 +4,8 @@ import { formatClock, formatKg, formatSignedKg } from './format.js';
 
 const LEVEL_BY_EVENT = new Map([
   ...['ITEM_ADDED', 'ITEM_REMOVED', 'TARE_OK', 'CALIBRATION_OK'].map((e) => [e, 'ok']),
-  ...['RFID_INVALID', 'RFID_BUSY', 'RFID_SCAN_UNVERIFIED', 'TAG_TIMEOUT', 'CAL_ABORTED'].map((e) => [e, 'warn']),
+  ...['RFID_INVALID', 'RFID_BUSY', 'RFID_SCAN_UNVERIFIED', 'TAG_TIMEOUT', 'CAL_ABORTED',
+    'REMOVAL_SCAN_NEEDED'].map((e) => [e, 'warn']),
   ...['WEIGHT_CHANGED_UNPAIRED', 'HX711_TIMEOUT', 'HX711_SATURATION', 'RFID_OFFLINE'].map((e) => [e, 'error']),
 ]);
 
@@ -28,6 +29,9 @@ export function payloadDetail(p) {
   const parts = [];
   if (CAL_TEXT[p.event]) parts.push(CAL_TEXT[p.event]);
   if (p.uid) parts.push(p.uid);
+  if (p.event === 'REMOVAL_SCAN_NEEDED') parts.push('scan barang yang diangkat');
+  if (p.match === 'weight') parts.push('berat cocok');
+  else if (p.match === 'scan_after') parts.push('scan setelah angkat');
   if (isNum(p.delta_g)) parts.push(`${formatSignedKg(p.delta_g)} → ${formatKg(p.weight_g)}`);
   else if (isNum(p.weight_g)) parts.push(formatKg(p.weight_g));
   else if (!CAL_TEXT[p.event]) parts.push('berat belum valid');
