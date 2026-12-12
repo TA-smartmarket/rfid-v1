@@ -13,3 +13,5 @@ CLAUDE.smart-market-konteks.*.md
 
 # Log uji dashboard (web/tools/serve.mjs): data lokal, tidak masuk repo.
 logs/
+# Akun broker MQTT untuk bridge --mqtt (rahasia)
+web/tools/bridge/mqtt.local.json

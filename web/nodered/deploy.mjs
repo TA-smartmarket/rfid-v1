@@ -1,6 +1,6 @@
 // Deploy flow smart-market-sensor.json ke Node-RED tanpa menyentuh tab lain.
 //
-//   NR_URL=https://host NR_USER=... NR_PASS=... node deploy.mjs [flow.json]
+//   NR_URL=https://host NR_USER=... NR_PASS=... NR_MQTT_USER=... NR_MQTT_PASS=... node deploy.mjs [flow.json]
 //
 // Node milik flow ini (id sama atau berada di tab ini) diganti; node lain dipertahankan.
 // Deploy memakai `rev`, jadi ditolak (409) bila ada orang lain deploy di antara baca dan tulis.
@@ -37,6 +37,13 @@ if (otherBase.length) {
   console.error(`Sudah ada ui-base lain (${otherBase.map((n) => `${n.name} ${n.path}`).join(', ')}). ` +
     'Arahkan ui-page di flow ini ke ui-base tersebut lewat editor, lalu ekspor ulang.');
   process.exit(1);
+}
+// Kredensial broker MQTT hanya dari variabel lingkungan, tidak pernah dari file flow.
+const { NR_MQTT_USER, NR_MQTT_PASS } = process.env;
+for (const n of flow) {
+  if (n.type !== 'mqtt-broker') continue;
+  if (NR_MQTT_USER && NR_MQTT_PASS) n.credentials = { user: NR_MQTT_USER, password: NR_MQTT_PASS };
+  else console.warn('NR_MQTT_USER/NR_MQTT_PASS kosong: isi akun broker lewat editor Node-RED.');
 }
 const kept = cur.flows.filter((n) => !mine.has(n.id) && n.z !== tab);
 console.log(`Flow sekarang ${cur.flows.length} node; ${kept.length} dipertahankan, ${flow.length} dari file ini.`);

@@ -7,7 +7,7 @@ import { join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 export const MAX_LOG_BYTES = 20 * 1024 * 1024;
-const SOURCES = ['serial', 'demo', 'websocket'];
+const SOURCES = ['serial', 'demo', 'websocket', 'mqtt'];
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 

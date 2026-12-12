@@ -324,3 +324,32 @@ test('flow: keluar berat cocok dan minta scan tampil di log; troli berkurang', (
   assert.deepEqual(out.troli.payload, []);
   assert.equal(out.total.payload, '0 barang · 0.000 kg');
 });
+
+test('flow MQTT: event, log [SENSOR], status diubah ke item; duplikat boot_id+seq dibuang', () => {
+  const adapt = nodeRedFunction('MQTT ke item', {});
+  const context = {};
+  const process = nodeRedFunction('Olah data sensor', context);
+  const ev = (seq, event, extra = {}) => JSON.stringify({
+    device_id: 'TROLLEY_SENSOR_01', boot_id: '1A2B3C4D', seq, uptime_ms: seq * 1000, event, uid: '04AB12CD',
+    weight_g: 85, delta_g: 85, match: 'scan_before', stable: true, calibrated: true, tared: true,
+    hx711_online: true, simulated: false, transport: 'mqtt', ...extra,
+  });
+  const run = (topic, payload) => {
+    const m = adapt({ topic: `smartmarket/trolley/TROLLEY_SENSOR_01/${topic}`, payload });
+    return m ? outputsByLabel('Olah data sensor', process(m)) : null;
+  };
+  run('event', ev(1, 'ITEM_ADDED'));
+  const dup = run('event', ev(1, 'ITEM_ADDED'));   // Kiriman ulang QoS 1.
+  assert.equal(context.state.cart.length, 1);
+  assert.equal(dup.troli, null, 'duplikat tidak mengubah troli');
+  const s = run('log', '[SENSOR] raw=-60000, sampel=10/10, berat=0.085 kg, noise_pp=0.002 kg, stabil=ya, scan_pending=tidak');
+  assert.equal(s.berat.payload, '0.085 kg');
+  assert.equal(adapt({ topic: 'smartmarket/trolley/TROLLEY_SENSOR_01/log', payload: '[RFID] lain' }), null);
+  assert.equal(adapt({ topic: 'smartmarket/trolley/TROLLEY_SENSOR_01/cmd', payload: 'T' }), null);
+  const off = run('status', '{"device_id":"TROLLEY_SENSOR_01","boot_id":"1A2B3C4D","state":"offline"}');
+  assert.equal(off.log.payload[0].Event, 'ESP32 OFFLINE');
+  assert.equal(off.sumber.payload, 'mqtt');
+  const broker = flowNodes.find((n) => n.type === 'mqtt-broker');
+  assert.ok(broker && broker.usetls && broker.port === '8883' && !('credentials' in broker));
+  assert.equal(flowNodes.find((n) => n.type === 'mqtt in').topic, 'smartmarket/trolley/+/+');
+});

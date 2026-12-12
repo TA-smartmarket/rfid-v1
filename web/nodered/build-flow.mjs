@@ -59,6 +59,13 @@ for (const it of body.items.slice(0, 500)) {
         }
     } else if (it.kind === 'payload' && it.data && typeof it.data.event === 'string') {
         const p = it.data;
+        // QoS 1 dan antrean firmware bisa mengirim ulang: buang duplikat (boot_id, seq).
+        if (typeof p.boot_id === 'string' && Number.isInteger(p.seq)) {
+            if (!st.seen || st.seen.boot !== p.boot_id) st.seen = { boot: p.boot_id, seqs: [] };
+            if (st.seen.seqs.includes(p.seq)) continue;
+            st.seen.seqs.push(p.seq);
+            if (st.seen.seqs.length > 300) st.seen.seqs.shift();
+        }
         st.status = { device: p.device_id, calibrated: p.calibrated, tared: p.tared, hx: p.hx711_online, seq: p.seq };
         if (!QUIET.includes(p.event)) addLog(ts, p.event, p);
         if (p.event === 'RFID_SCAN') st.rfid = { pending: true, uid: p.uid, ts };
@@ -70,6 +77,9 @@ for (const it of body.items.slice(0, 500)) {
             const i = st.cart.findIndex((c) => c.uid === p.uid);
             if (i >= 0) { st.cart.splice(i, 1); cartChanged = true; }
         }
+    } else if (it.kind === 'status' && typeof it.state === 'string') {
+        if (st.online !== it.state) addLog(ts, 'ESP32 ' + it.state.toUpperCase(), null);
+        st.online = it.state;
     } else if (it.kind === 'boot') {
         addLog(ts, 'ESP32 RESTART (perlu TARE)', null);
     }
@@ -106,6 +116,22 @@ if (cartChanged) {
     out[12] = { payload: rows.length + ' barang · ' + kg(totalG) };
 }
 return out;`;
+
+const MQTT_ADAPT = String.raw`// Pesan MQTT smartmarket/trolley/<device>/{event,log,status} -> body yang sama dengan bridge.
+const kind = String(msg.topic).split('/')[3];
+const text = String(msg.payload);
+const ts = Date.now();
+let item = null;
+if (kind === 'event') {
+    try { item = { kind: 'payload', ts, data: JSON.parse(text) }; } catch (e) { return null; }
+} else if (kind === 'log') {
+    const m = /^\[SENSOR\] raw=(-?\d+).*?berat=(-?\d+\.\d+) kg, noise_pp=(-?\d+\.\d+) kg, stabil=(ya|tidak), scan_pending=(ya|tidak)/.exec(text);
+    if (!m) return null;
+    item = { kind: 'sensor', ts, sensor: { raw: Number(m[1]), weightG: Number(m[2]) * 1000, noiseG: Number(m[3]) * 1000, stable: m[4] === 'ya', scanPending: m[5] === 'ya' } };
+} else if (kind === 'status') {
+    try { item = { kind: 'status', ts, state: JSON.parse(text).state }; } catch (e) { return null; }
+}
+return item ? { payload: { source: 'mqtt', items: [item] } } : null;`;
 
 const WATCHDOG = String.raw`// Menandai bila bridge berhenti mengirim data.
 const seen = flow.get('lastSeen');
@@ -218,7 +244,23 @@ const outputs = [
   text('t-total', G.troli, 1, 'Total', 760, 540),
 ];
 
+const BROKER = id('mqtt-broker');
 const nodes = [
+  // Kredensial broker tidak ada di file ini; deploy.mjs mengisinya dari NR_MQTT_USER/NR_MQTT_PASS.
+  {
+    id: BROKER, type: 'mqtt-broker', name: 'Broker tim smartmarket', broker: '103-155-224-184.sslip.io', port: '8883',
+    clientid: '', autoConnect: true, usetls: true, tls: '', protocolVersion: '4', keepalive: '60',
+    cleansession: true, birthTopic: '', closeTopic: '', willTopic: '', sessionExpiry: '',
+  },
+  {
+    id: id('mqtt-in'), type: 'mqtt in', z: TAB, name: 'smartmarket/trolley/+/+', topic: 'smartmarket/trolley/+/+',
+    qos: '1', datatype: 'utf8', broker: BROKER, nl: false, rap: true, rh: 0, inputs: 0, x: 170, y: 160,
+    wires: [[id('mqtt-adapt')]],
+  },
+  {
+    id: id('mqtt-adapt'), type: 'function', z: TAB, name: 'MQTT ke item', func: MQTT_ADAPT, outputs: 1,
+    timeout: 0, noerr: 0, initialize: '', finalize: '', libs: [], x: 400, y: 160, wires: [[id('process')]],
+  },
   { id: TAB, type: 'tab', label: 'Smart Market · Sensor', disabled: false, info: INFO, env: [] },
   {
     id: id('comment'), type: 'comment', z: TAB, name: 'Data dari bridge.mjs --nodered (lihat info tab)',
