@@ -7,7 +7,6 @@
 //   item:   { kind: 'sensor',  ts, sensor }    hasil parseSensorLine(), berat dalam gram
 //           { kind: 'payload', ts, data }      payload JSON firmware (docs/firmware.md bagian 4)
 //           { kind: 'boot',    ts }            banner boot (ESP32 restart)
-//           { kind: 'catalog', ts, data }      { UID: { name, price, weight_g } } dari catalog.json
 // ts adalah Date.now() laptop bridge saat baris diterima.
 
 import { parseLine } from '../../js/protocol.js';
@@ -36,14 +35,6 @@ export function toNoderedItem(line, ts) {
   if (r.kind === 'sensor') return { kind: 'sensor', ts, sensor: r.sensor };
   if (r.kind === 'boot') return { kind: 'boot', ts };
   return null;
-}
-
-export function catalogItem(catalog, ts) {
-  const data = {};
-  for (const [uid, e] of catalog) {
-    data[uid] = { name: e.name, price: e.price ?? null, weight_g: e.weight_g ?? null };
-  }
-  return { kind: 'catalog', ts, data };
 }
 
 export function createNoderedForwarder({

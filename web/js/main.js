@@ -12,7 +12,7 @@ import { createDiskLog } from './disk-log-ui.js';
 import { createSensorPanel } from './monitor/sensor-panel.js';
 import { icon } from './monitor/icons.js';
 import { SerialSource, serialSupported } from './sources/serial.js';
-import { DemoSource } from './sources/demo.js';
+import { DemoSource, DEMO_PRODUCTS } from './sources/demo.js';
 import { WebSocketSource } from './sources/websocket.js';
 import { eventsCsv, downloadText, stampForFile } from './export.js';
 
@@ -45,7 +45,7 @@ const ui = new Dashboard();
 const calPanel = new CalPanel($('calPanel'), { send: (cmd) => sendCommand(cmd) });
 const splitter = new LineSplitter();
 let store = TrolleyStore.fromJSON(storage.get(KEY.cart, null));
-let catalog = new Catalog(new Map(), parseCatalog(storage.get(KEY.catalog, {})));
+const catalog = new Catalog(parseCatalog(storage.get(KEY.catalog, {})));
 let source = null;
 let scene = null;
 let highlightUid = null;
@@ -443,10 +443,8 @@ async function startSource(kind) {
       source = new SerialSource({ onData, onStatus, avoidReset: settings.avoidReset });
       await source.start();
     } else if (kind === 'demo') {
-      const products = [...catalog.base].filter(([, e]) => e.weight_g >= CHANGE_THRESHOLD_G)
-        .map(([uid, e]) => ({ uid, weight_g: e.weight_g }));
       source = new DemoSource({
-        onData, onStatus, products, auto: $('demoAuto').checked, driftGPerMin: Number($('demoDrift').value) || 0,
+        onData, onStatus, products: DEMO_PRODUCTS, auto: $('demoAuto').checked, driftGPerMin: Number($('demoDrift').value) || 0,
       });
       source.start();
     } else if (kind === 'websocket') {
@@ -653,10 +651,10 @@ $('catalogBody').addEventListener('keydown', (e) => {
   }
 });
 $('btnExport').addEventListener('click', () => {
-  const blob = new Blob([`${JSON.stringify(catalog.mergedToJSON(), null, 2)}\n`], { type: 'application/json' });
+  const blob = new Blob([`${JSON.stringify(catalog.exportJSON(), null, 2)}\n`], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'catalog.json';
+  a.download = 'katalog-lokal.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
@@ -739,25 +737,13 @@ $('toolFull').addEventListener('click', () => {
 });
 
 // ---------- Mulai ----------
-async function loadCatalog() {
-  try {
-    const res = await fetch('catalog.json', { cache: 'no-cache' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    catalog = new Catalog(parseCatalog(await res.json()), catalog.local);
-  } catch (err) {
-    ui.log({ level: 'warn', code: 'CATALOG', message: `catalog.json tidak termuat (${err.message}). Jalankan lewat server lokal, bukan file://.` });
-  }
-  ui.renderCatalog(catalog);
-  ui.itemsSignature = '';
-  dirty = true;
-}
-
 ui.log({ level: 'info', code: 'START', message: 'dashboard siap · pilih Serial, Demo, atau WebSocket' });
 if (store.trolleys.size) {
   const n = [...store.trolleys.values()].reduce((a, t) => a + t.items.size, 0);
   if (n) ui.log({ level: 'info', code: 'RESTORE', message: `${n} barang dipulihkan dari sesi sebelumnya.` });
 }
-await Promise.all([loadCatalog(), initScene()]);
+ui.renderCatalog(catalog);
+await initScene();
 requestAnimationFrame(loop);
 
 // Parameter URL: ?demo=1 langsung menjalankan simulator (untuk presentasi/uji).

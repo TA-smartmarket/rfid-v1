@@ -2,11 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  catalogItem, createNoderedForwarder, noderedUrl, toNoderedItem, NODERED_PATH,
+  createNoderedForwarder, noderedUrl, toNoderedItem, NODERED_PATH,
 } from '../tools/bridge/nodered.mjs';
-import { DemoFirmware } from '../js/sources/demo.js';
+import { DemoFirmware, DEMO_PRODUCTS } from '../js/sources/demo.js';
 import { LineSplitter } from '../js/protocol.js';
-import { parseCatalog } from '../js/catalog.js';
 
 const PAYLOAD = '{"device_id":"TROLLEY_SENSOR_01","seq":2,"uptime_ms":15000,"event":"ITEM_ADDED","uid":"04AB12CD","weight_g":250.0,"delta_g":250.0,"stable":true,"calibrated":true,"tared":true,"hx711_online":true,"simulated":true,"delivered":false,"transport":"serial_placeholder"}';
 const SENSOR = '[SENSOR] raw=227589, sampel=10/10, berat=0.174 kg, noise_pp=0.002 kg, stabil=ya, scan_pending=tidak';
@@ -36,13 +35,6 @@ test('toNoderedItem: payload, [SENSOR], dan banner dikirim; log manusia tidak', 
   assert.equal(toNoderedItem('[TX-SIMULASI] Data sudah ditransfer ke ESP utama', 4), null);
   assert.equal(toNoderedItem('{"rusak":', 5), null);
   assert.equal(toNoderedItem('', 6), null);
-});
-
-test('catalogItem: hanya nama, harga, dan berat nominal', () => {
-  const cat = parseCatalog({ products: { '04ab12cd': { name: 'Indomie', price: 3500, weight_g: 85, tolerance_g: 9 } } });
-  assert.deepEqual(catalogItem(cat, 7), {
-    kind: 'catalog', ts: 7, data: { '04AB12CD': { name: 'Indomie', price: 3500, weight_g: 85 } },
-  });
 });
 
 function fakeFetch() {
@@ -187,8 +179,6 @@ test('flow: setiap output function tersambung ke widget dengan urutan label yang
   assert.equal(httpIn.method, 'post');
 });
 
-const catalog = parseCatalog(JSON.parse(readFileSync(new URL('../catalog.json', import.meta.url))));
-const products = [...catalog].filter(([, e]) => e.weight_g >= 20).map(([uid, e]) => ({ uid, weight_g: e.weight_g }));
 
 function mulberry32(seed) {
   return () => {
@@ -216,10 +206,9 @@ async function runPipeline({ seed, minutes, source = 'demo', context = {} }) {
   };
   let now = 0;
   const fwd = createNoderedForwarder({ url: 'https://x/y', source, fetchFn, now: () => now, log: () => {} });
-  fwd.push(catalogItem(catalog, 0));
   const splitter = new LineSplitter();
   const sim = new DemoFirmware({
-    products, rng: mulberry32(seed), auto: true, startMs: 0,
+    products: DEMO_PRODUCTS, rng: mulberry32(seed), auto: true, startMs: 0,
     emit: (text) => { for (const l of splitter.push(text)) fwd.push(toNoderedItem(l, now)); },
   });
   // Skenario terakhir diberi 15 detik untuk selesai: simulator mengubah sim.cart saat
@@ -241,19 +230,17 @@ for (const seed of [1, 7]) {
     assert.ok(rows.length > 0, 'ada barang di troli');
     assert.deepEqual(new Set(rows.map((r) => r.UID)), new Set(sim.cart.keys()));
     assert.equal(rows.length, sim.cart.size);
-    // Simulator kadang memasukkan UID yang tidak ada di katalog.
-    let totalRp = 0;
-    let unknown = 0;
+    // Node-RED tidak lagi menerima katalog: troli hanya berisi UID, berat, dan jam masuk.
+    let totalG = 0;
     for (const r of rows) {
-      const prod = catalog.get(r.UID);
-      assert.equal(r.Produk, prod ? prod.name : 'tidak dikenal');
-      if (prod) totalRp += prod.price; else unknown++;
+      assert.deepEqual(Object.keys(r), ['No', 'UID', 'Berat', 'Masuk']);
       const g = Number(r.Berat.replace(' kg', '')) * 1000;
       assert.ok(Math.abs(g - sim.cart.get(r.UID)) < 3, `berat ${r.UID}`);
+      totalG += g;
     }
-    assert.match(last.total, new RegExp(`^${rows.length} barang · `));
-    const tail = `Rp ${totalRp.toLocaleString('id-ID')}${unknown ? ` (${unknown} tanpa harga)` : ''}`;
-    assert.ok(last.total.endsWith(tail), `${last.total} vs ${tail}`);
+    assert.match(last.total, new RegExp(`^${rows.length} barang · \\d+\\.\\d{3} kg$`));
+    assert.ok(Math.abs(Number(last.total.split(' · ')[1].replace(' kg', '')) * 1000 - totalG) < 2, last.total);
+    assert.ok(last.log.every((r) => !('Produk' in r)));
     assert.equal(last.sumber, 'DEMO (simulator, bukan alat)');
     assert.match(last.perangkat, /^TROLLEY_SENSOR_01 · seq \d+$/);
     assert.equal(last.kalibrasi, 'kalibrasi ya · TARE ya');
@@ -292,12 +279,12 @@ test('flow: body tidak sah diabaikan tanpa error', () => {
 });
 
 test('flow: tombol reset hanya mengosongkan tampilan', () => {
-  const context = { state: { log: [{ Event: 'ITEM_ADDED' }], cart: [{ uid: 'A' }], catalog: { A: { name: 'x' } }, source: 'demo' } };
+  const context = { state: { log: [{ Event: 'ITEM_ADDED' }], cart: [{ uid: 'A' }], source: 'demo' } };
   const reset = nodeRedFunction('Reset tampilan', context);
   const out = reset({ payload: '' });
-  assert.deepEqual(out.map((m) => m.payload), [[], [], '0 barang · 0.000 kg · Rp 0', []]);
+  assert.deepEqual(out.map((m) => m.payload), [[], [], '0 barang · 0.000 kg', []]);
   assert.deepEqual(context.state.cart, []);
-  assert.deepEqual(context.state.catalog, { A: { name: 'x' } });
+  assert.equal(context.state.source, 'demo');
 });
 
 test('flow: watchdog membedakan data baru dan data basi', () => {

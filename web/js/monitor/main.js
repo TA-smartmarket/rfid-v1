@@ -4,10 +4,9 @@
 
 import { LineSplitter, parseLine } from '../protocol.js';
 import { CHANGE_THRESHOLD_G, TAG_TIMEOUT_MS } from '../cart.js';
-import { parseCatalog } from '../catalog.js';
 import { formatClock, formatAgo, escapeHtml } from '../format.js';
 import { SerialSource, serialSupported } from '../sources/serial.js';
-import { DemoSource } from '../sources/demo.js';
+import { DemoSource, DEMO_PRODUCTS } from '../sources/demo.js';
 import { WebSocketSource } from '../sources/websocket.js';
 import { describeMark, chipStates, formatSignedG } from './status-view.js';
 import { createSensorPanel } from './sensor-panel.js';
@@ -19,8 +18,6 @@ import { createDiskLog } from '../disk-log-ui.js';
 
 const MAX_LOG = 200;
 const MAX_CONSOLE = 400;
-// Dipakai bila catalog.json tidak termuat (misalnya dibuka tanpa server).
-const FALLBACK_PRODUCTS = [{ uid: 'AA000001', weight_g: 250 }, { uid: 'AA000002', weight_g: 174 }, { uid: 'AA000003', weight_g: 600 }];
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -206,18 +203,6 @@ function showNotice(title, text) {
   $('noticeDialog').showModal();
 }
 
-async function demoProducts() {
-  try {
-    const res = await fetch('catalog.json', { cache: 'no-cache' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const products = [...parseCatalog(await res.json())]
-      .filter(([, e]) => e.weight_g >= CHANGE_THRESHOLD_G)
-      .map(([uid, e]) => ({ uid, weight_g: e.weight_g }));
-    if (products.length) return products;
-  } catch { /* pakai produk bawaan */ }
-  return FALLBACK_PRODUCTS;
-}
-
 async function startSource(kind) {
   await stopSource();
   try {
@@ -226,7 +211,7 @@ async function startSource(kind) {
       await source.start();
     } else if (kind === 'demo') {
       source = new DemoSource({
-        onData, onStatus, products: await demoProducts(),
+        onData, onStatus, products: DEMO_PRODUCTS,
         auto: $('demoAuto').checked, driftGPerMin: Number($('demoDrift').value) || 0,
       });
       source.start();

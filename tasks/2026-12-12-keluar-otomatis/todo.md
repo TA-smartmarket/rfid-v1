@@ -8,31 +8,31 @@ Setiap fase kode diawali skeleton dan TODO yang disetujui pemilik.
 
 ### Tugas 1: `DEMO_PRODUCTS` menggantikan `catalog.json` untuk demo
 **Kriteria:**
-- [ ] `web/js/sources/demo.js` mengekspor `DEMO_PRODUCTS` (UID dan berat, tanpa nama dan harga) dengan sedikitnya satu pasangan barang berselisih ≤ 20 g.
-- [ ] Demo di `web/js/main.js`, `web/js/monitor/main.js`, `bridge.mjs --demo`, dan `web/test/demo.test.mjs` memakai `DEMO_PRODUCTS`; tidak ada lagi yang membaca `catalog.json` untuk produk demo.
-- [ ] Hash determinisme lama tetap sama (tes hash sudah memakai daftar tetap).
+- [x] `web/js/sources/demo.js` mengekspor `DEMO_PRODUCTS` (UID dan berat, tanpa nama dan harga) dengan sedikitnya satu pasangan barang berselisih ≤ 20 g.
+- [x] Demo di `web/js/main.js`, `web/js/monitor/main.js`, `bridge.mjs --demo`, dan `web/test/demo.test.mjs` memakai `DEMO_PRODUCTS`; tidak ada lagi yang membaca `catalog.json` untuk produk demo.
+- [x] Hash determinisme lama tetap sama (tes hash sudah memakai daftar tetap).
 **Verifikasi:** `npm test`. **Ketergantungan:** tidak ada. **Ukuran:** M
 **File:** `web/js/sources/demo.js`, `web/js/main.js`, `web/js/monitor/main.js`, `web/tools/bridge/bridge.mjs`, `web/test/demo.test.mjs`
 
 ### Tugas 2: Katalog hanya lokal
 **Kriteria:**
-- [ ] `web/catalog.json` dihapus; `loadCatalog()` (fetch) di `main.js` dihapus.
-- [ ] `Catalog` hanya memegang katalog lokal (`base` dan `mergedToJSON()` dihapus); ekspor menghasilkan `katalog-lokal.json`; impor menerima dua bentuk lama.
-- [ ] Badge LOKAL dihapus, teks petunjuk dan label tombol di tab Katalog diperbarui; key `smt.catalog.local.v1` tidak berubah.
+- [x] `web/catalog.json` dihapus; `loadCatalog()` (fetch) di `main.js` dihapus.
+- [x] `Catalog` hanya memegang katalog lokal (`base` dan `mergedToJSON()` dihapus); ekspor menghasilkan `katalog-lokal.json`; impor menerima dua bentuk lama.
+- [x] Badge LOKAL dihapus, teks petunjuk dan label tombol di tab Katalog diperbarui; key `smt.catalog.local.v1` tidak berubah.
 **Verifikasi:** `npm test` (`catalog-layout.test.mjs` diperbarui). **Ketergantungan:** 1. **Ukuran:** M
 **File:** `web/js/catalog.js`, `web/js/main.js`, `web/js/ui.js`, `web/index.html`, `web/test/catalog-layout.test.mjs`
 
 ### Tugas 3: Node-RED tanpa katalog dan alamat baru
 **Kriteria:**
-- [ ] `catalogItem()` dan `kind: 'catalog'` dihapus dari `nodered.mjs`; `loadCatalog`/`sendCatalog` dihapus dari `bridge.mjs`.
-- [ ] `build-flow.mjs` tidak lagi menyimpan katalog; isi troli menampilkan UID; alamat contoh diganti ke `https://103-155-224-184.sslip.io`; `smart-market-sensor.json` dibangun ulang.
+- [x] `catalogItem()` dan `kind: 'catalog'` dihapus dari `nodered.mjs`; `loadCatalog`/`sendCatalog` dihapus dari `bridge.mjs`.
+- [x] `build-flow.mjs` tidak lagi menyimpan katalog; isi troli menampilkan UID; alamat contoh diganti ke `https://103-155-224-184.sslip.io`; `smart-market-sensor.json` dibangun ulang.
 **Verifikasi:** `npm test` (`nodered.test.mjs` diperbarui). **Ketergantungan:** 1. **Ukuran:** S
 **File:** `web/tools/bridge/nodered.mjs`, `web/tools/bridge/bridge.mjs`, `web/nodered/build-flow.mjs`, `web/nodered/smart-market-sensor.json`, `web/test/nodered.test.mjs`
 
 ### Titik cek A
-- [ ] `npm test` lulus; `python test/host/run.py` tidak terpengaruh.
-- [ ] `grep -r catalog.json web --exclude-dir=node_modules` hanya menyisakan teks dokumentasi yang akan diubah di tugas 13.
-- [ ] Commit: "feat(web): hapus katalog contoh; demo memakai UID polos".
+- [x] `npm test` lulus; `python test/host/run.py` tidak terpengaruh.
+- [x] `grep -r catalog.json web --exclude-dir=node_modules` hanya menyisakan teks dokumentasi yang akan diubah di tugas 13.
+- [x] Commit: "feat(web): hapus katalog contoh; demo memakai UID polos".
 
 ## Fase 2: Firmware
 

@@ -16,11 +16,10 @@ if (!body || !Array.isArray(body.items)) return null;
 const TZ = 'Asia/Jakarta';
 const jam = (ms) => new Date(ms).toLocaleTimeString('id-ID', { timeZone: TZ, hour12: false });
 const kg = (g) => (typeof g === 'number' ? (g / 1000).toFixed(3) + ' kg' : '—');
-const rp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
 const QUIET = ['TELEMETRY', 'STATUS', 'PONG'];
 const RESULT = ['ITEM_ADDED', 'ITEM_REMOVED', 'TAG_TIMEOUT', 'RFID_SCAN_UNVERIFIED'];
 
-const st = flow.get('state') || { log: [], cart: [], catalog: {}, sensor: null, status: null, rfid: null, source: null };
+const st = flow.get('state') || { log: [], cart: [], sensor: null, status: null, rfid: null, source: null };
 const chart = [];
 let logChanged = false;
 let cartChanged = false;
@@ -36,12 +35,10 @@ st.source = source;
 
 function addLog(ts, event, p) {
     const uid = p && p.uid;
-    const prod = uid && st.catalog[uid];
     st.log.unshift({
         Jam: jam(ts),
         Event: event,
         UID: uid || '—',
-        Produk: uid ? (prod ? prod.name : 'tidak dikenal') : '—',
         Delta: p ? kg(p.delta_g) : '—',
         Total: p ? kg(p.weight_g) : '—',
     });
@@ -72,9 +69,6 @@ for (const it of body.items.slice(0, 500)) {
         }
     } else if (it.kind === 'boot') {
         addLog(ts, 'ESP32 RESTART (perlu TARE)', null);
-    } else if (it.kind === 'catalog' && it.data && typeof it.data === 'object') {
-        st.catalog = it.data;
-        cartChanged = true;
     }
 }
 
@@ -101,24 +95,12 @@ out[9] = { payload: rfidText };
 if (logChanged) out[10] = { payload: st.log };
 if (cartChanged) {
     let totalG = 0;
-    let totalRp = 0;
-    let unknownPrice = 0;
     const rows = st.cart.map((c, i) => {
-        const prod = st.catalog[c.uid];
-        const price = prod && typeof prod.price === 'number' ? prod.price : null;
         if (typeof c.deltaG === 'number') totalG += c.deltaG;
-        if (price === null) unknownPrice++; else totalRp += price;
-        return {
-            No: i + 1,
-            Produk: prod ? prod.name : 'tidak dikenal',
-            UID: c.uid,
-            Berat: kg(c.deltaG),
-            Harga: price === null ? '—' : rp(price),
-            Masuk: jam(c.ts),
-        };
+        return { No: i + 1, UID: c.uid, Berat: kg(c.deltaG), Masuk: jam(c.ts) };
     });
     out[11] = { payload: rows };
-    out[12] = { payload: rows.length + ' barang · ' + kg(totalG) + ' · ' + rp(totalRp) + (unknownPrice ? ' (' + unknownPrice + ' tanpa harga)' : '') };
+    out[12] = { payload: rows.length + ' barang · ' + kg(totalG) };
 }
 return out;`;
 
@@ -136,13 +118,13 @@ if (st) {
     st.cart = [];
     flow.set('state', st);
 }
-return [{ payload: [] }, { payload: [] }, { payload: '0 barang · 0.000 kg · Rp 0' }, { payload: [] }];`;
+return [{ payload: [] }, { payload: [] }, { payload: '0 barang · 0.000 kg' }, { payload: [] }];`;
 
 const INFO = `Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.
 
 Jalankan di laptop yang tercolok ESP32:
     cd web/tools/bridge
-    node bridge.mjs --port COM5 --nodered ${'https://nodered.103-155-224-184.sslip.io'}
+    node bridge.mjs --port COM5 --nodered ${'https://103-155-224-184.sslip.io'}
 
 Dashboard: /dashboard/sensor
 Endpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).

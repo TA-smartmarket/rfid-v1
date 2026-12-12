@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { DemoFirmware } from '../js/sources/demo.js';
+import { DemoFirmware, DEMO_PRODUCTS } from '../js/sources/demo.js';
 import { LineSplitter, parseLine } from '../js/protocol.js';
 import { TrolleyStore } from '../js/cart.js';
-import { parseCatalog } from '../js/catalog.js';
 
 function mulberry32(seed) {
   return () => {
@@ -17,8 +15,7 @@ function mulberry32(seed) {
   };
 }
 
-const catalog = parseCatalog(JSON.parse(readFileSync(new URL('../catalog.json', import.meta.url))));
-const products = [...catalog].map(([uid, e]) => ({ uid, weight_g: e.weight_g }));
+const products = DEMO_PRODUCTS;
 
 function pipeline({ seed = 1, auto = true } = {}) {
   const splitter = new LineSplitter();
@@ -190,7 +187,7 @@ test('demo: scan saat belum stabil, busy, timeout, unpaired', () => {
   assert.equal(p.store.get('TROLLEY_SENSOR_01').pending, null);
 });
 
-// Keluaran 5 menit dengan produk tetap (bukan catalog.json, supaya edit katalog tidak
+// Keluaran 5 menit dengan produk tetap (bukan DEMO_PRODUCTS, supaya edit daftar demo tidak
 // mengubah hash). Hash dicatat 26 November 2026 sesudah opsi drift ditambahkan; pada hari
 // yang sama hash berbasis catalog.json terbukti sama sebelum dan sesudah perubahan itu.
 const FIXED_PRODUCTS = [{ uid: 'AA000001', weight_g: 250 }, { uid: 'AA000002', weight_g: 174 }, { uid: 'AA000003', weight_g: 600 }];

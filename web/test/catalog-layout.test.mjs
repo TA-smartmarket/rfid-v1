@@ -18,7 +18,7 @@ test('parseCatalog menerima dua bentuk dan membuang entri rusak', () => {
   assert.equal(parseCatalog(null).size, 0);
 });
 
-test('Catalog: override lokal dan verifikasi berat', () => {
+test('Catalog: katalog lokal, verifikasi berat, dan ekspor', () => {
   const c = new Catalog(parseCatalog({ A1: { name: 'Teh', price: 5000, weight_g: 250 } }));
   assert.equal(c.lookup('a1').name, 'Teh');
   assert.equal(c.lookup('ZZ').known, false);
@@ -29,7 +29,12 @@ test('Catalog: override lokal dan verifikasi berat', () => {
   assert.equal(c.setLocal('A1', { name: 'Teh Botol', price: 6000 }), true);
   assert.equal(c.lookup('A1').name, 'Teh Botol');
   assert.equal(c.setLocal('A2', { name: '  ' }), false);
-  assert.deepEqual(Object.keys(c.mergedToJSON().products), ['A1']);
+  assert.deepEqual(c.exportJSON(), { products: { A1: { name: 'Teh Botol', price: 6000 } } });
+  // File ekspor dapat diimpor kembali tanpa kehilangan entri.
+  assert.deepEqual([...parseCatalog(c.exportJSON())], [...c.local]);
+  assert.equal(c.deleteLocal('a1'), true);
+  assert.equal(c.lookup('A1').known, false);
+  assert.equal(new Catalog().lookup('A1').known, false, 'katalog kosong tanpa catalog.json');
 });
 
 test('radiusForWeight monoton dan dibatasi', () => {

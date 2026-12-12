@@ -183,16 +183,14 @@ export class Dashboard {
 
   // ---- Katalog ----
   renderCatalog(catalog) {
-    const keys = new Set([...catalog.base.keys(), ...catalog.local.keys()]);
-    const rows = [...keys].sort().map((uid) => {
+    const rows = [...catalog.local.keys()].sort().map((uid) => {
       const e = catalog.get(uid);
-      return `<tr data-uid="${escapeHtml(uid)}" tabindex="0"><td><code>${escapeHtml(uid)}</code>` +
-        `${catalog.local.has(uid) ? '<span class="local">LOKAL</span>' : ''}</td>` +
+      return `<tr data-uid="${escapeHtml(uid)}" tabindex="0"><td><code>${escapeHtml(uid)}</code></td>` +
         `<td>${escapeHtml(e.name)}</td><td class="num">${e.weight_g ? `${e.weight_g} g` : '—'}</td>` +
         `<td class="num">${e.price === undefined ? '—' : formatRupiah(e.price)}</td></tr>`;
     });
     this.el.catalogBody.innerHTML = rows.join('') ||
-      '<tr><td colspan="4">katalog kosong</td></tr>';
+      '<tr><td colspan="4">katalog kosong · daftarkan UID lewat daftar barang atau Tambah Produk</td></tr>';
   }
 }
 

@@ -1,5 +1,5 @@
-// Pemetaan UID -> produk. Sumber: catalog.json + tambahan lokal dari UI.
-// Sementara sampai database produk ada di ESP utama/backend.
+// Pemetaan UID -> produk untuk uji: hanya katalog lokal yang didaftarkan dari UI dan
+// disimpan di browser. Master produk (nama, harga) dikelola di luar node sensor.
 
 import { CHANGE_THRESHOLD_G } from './cart.js';
 
@@ -35,14 +35,12 @@ export function parseCatalog(data) {
 }
 
 export class Catalog {
-  constructor(base = new Map(), local = new Map()) {
-    this.base = base;
+  constructor(local = new Map()) {
     this.local = local;
   }
 
   get(uid) {
-    const key = normalizeUid(uid);
-    return this.local.get(key) ?? this.base.get(key) ?? null;
+    return this.local.get(normalizeUid(uid)) ?? null;
   }
 
   lookup(uid) {
@@ -76,14 +74,13 @@ export class Catalog {
     return { result: Math.abs(diff) <= tolerance ? 'ok' : 'mismatch', diff, tolerance };
   }
 
+  // Bentuk yang disimpan di localStorage.
   localToJSON() {
     return Object.fromEntries(this.local);
   }
 
-  // Gabungan untuk diekspor menjadi catalog.json baru.
-  mergedToJSON() {
-    const merged = Object.fromEntries(this.base);
-    for (const [k, v] of this.local) merged[k] = v;
-    return { products: merged };
+  // Bentuk file ekspor; parseCatalog() menerimanya kembali saat impor.
+  exportJSON() {
+    return { products: this.localToJSON() };
   }
 }

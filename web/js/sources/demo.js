@@ -24,6 +24,18 @@ const DEMO_REFERENCE_G = 500;     // Beban acuan simulasi saat wizard langkah 2.
 
 const f1 = (v) => v.toFixed(1);
 
+// Satu-satunya daftar produk demo (dashboard, monitor, bridge --demo, tes): UID dan berat
+// saja, tanpa nama dan harga, karena master produk bukan bagian node sensor.
+// DE000001 dan DE000002 sengaja berselisih 10 g agar kasus berat ambigu ikut tersimulasi.
+export const DEMO_PRODUCTS = Object.freeze([
+  { uid: 'DE000001', weight_g: 85 }, { uid: 'DE000002', weight_g: 95 },
+  { uid: 'DE000003', weight_g: 160 }, { uid: 'DE000004', weight_g: 225 },
+  { uid: 'DE000005', weight_g: 330 }, { uid: 'DE000006', weight_g: 410 },
+  { uid: 'DE000007', weight_g: 480 }, { uid: 'DE000008', weight_g: 620 },
+  { uid: 'DE000009', weight_g: 650 }, { uid: 'DE00000A', weight_g: 920 },
+  { uid: 'DE00000B', weight_g: 1005 }, { uid: 'DE00000C', weight_g: 1060 },
+].map(Object.freeze));
+
 export class DemoFirmware {
   // driftGPerMin: pergeseran titik nol load cell (g/menit), mis. karena aliran udara.
   // Bawaan 0 menghasilkan keluaran yang sama persis dengan simulator sebelumnya.

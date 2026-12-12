@@ -20,8 +20,7 @@ import { parseArgs } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { createStaticHandler } from '../static.mjs';
 import { LineSplitter, parseLine } from '../../js/protocol.js';
-import { parseCatalog } from '../../js/catalog.js';
-import { catalogItem, createNoderedForwarder, noderedUrl, toNoderedItem } from './nodered.mjs';
+import { createNoderedForwarder, noderedUrl, toNoderedItem } from './nodered.mjs';
 
 const WEB_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const HISTORY_MAX = 5000;          // Baris event untuk klien yang baru bergabung.
@@ -64,7 +63,6 @@ if (!opt.demo && !opt.port) {
 }
 
 const commandsAllowed = !opt.lan || opt['allow-commands'];
-const loadCatalog = () => parseCatalog(JSON.parse(readFileSync(resolve(WEB_ROOT, 'catalog.json'), 'utf8')));
 
 // ---------- Node-RED (opsional) ----------
 let nodered = null;
@@ -77,16 +75,6 @@ if (opt.nodered) {
     process.exit(1);
   }
   nodered = createNoderedForwarder({ url, source: opt.demo ? 'demo' : `serial:${opt.port}` });
-  // Katalog dikirim ulang tiap menit agar nama produk muncul lagi setelah Node-RED restart.
-  const sendCatalog = () => {
-    try {
-      nodered.push(catalogItem(loadCatalog(), Date.now()));
-    } catch (e) {
-      console.error(`[nodered] catalog.json tidak terbaca: ${e.message}`);
-    }
-  };
-  sendCatalog();
-  setInterval(sendCatalog, 60_000);
   setInterval(() => nodered.flush(), 500);
   console.log(`[nodered] Meneruskan data ke ${url}`);
 }
@@ -158,10 +146,8 @@ wss.on('connection', (ws, req) => {
 
 // ---------- Sumber data ----------
 if (opt.demo) {
-  const { DemoFirmware } = await import('../../js/sources/demo.js');
-  const catalog = loadCatalog();
-  const products = [...catalog].filter(([, e]) => e.weight_g >= 20).map(([uid, e]) => ({ uid, weight_g: e.weight_g }));
-  const fw = new DemoFirmware({ emit: onDeviceData, products, startMs: performance.now() });
+  const { DemoFirmware, DEMO_PRODUCTS } = await import('../../js/sources/demo.js');
+  const fw = new DemoFirmware({ emit: onDeviceData, products: DEMO_PRODUCTS, startMs: performance.now() });
   setInterval(() => fw.advance(performance.now()), 100);
   writeCommand = (cmd) => fw.command(cmd);
   console.log('[demo] Simulator firmware berjalan.');
