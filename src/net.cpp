@@ -120,9 +120,10 @@ void netSaveWifi() {
   char key[4];
   for (uint8_t i = 0; i < NET_WIFI_MAX; ++i) {
     snprintf(key, sizeof(key), "s%u", i);
-    if (i < netWifiCount) netPrefs.putString(key, netWifi[i].ssid); else netPrefs.remove(key);
+    // isKey() dulu: remove()/getString() pada kunci yang tidak ada mencetak error core ke Serial.
+    if (i < netWifiCount) netPrefs.putString(key, netWifi[i].ssid); else if (netPrefs.isKey(key)) netPrefs.remove(key);
     snprintf(key, sizeof(key), "p%u", i);
-    if (i < netWifiCount) netPrefs.putString(key, netWifi[i].pass); else netPrefs.remove(key);
+    if (i < netWifiCount) netPrefs.putString(key, netWifi[i].pass); else if (netPrefs.isKey(key)) netPrefs.remove(key);
   }
 }
 
@@ -137,9 +138,9 @@ void netLoadConfig() {
     netPrefs.getString(key, netWifi[i].pass, sizeof(netWifi[i].pass));
   }
   if (netPrefsReady) {
-    netPrefs.getString("mu", netUser, sizeof(netUser));
-    netPrefs.getString("mp", netPass, sizeof(netPass));
-    netPrefs.getString("mh", netHost, sizeof(netHost));
+    if (netPrefs.isKey("mu")) netPrefs.getString("mu", netUser, sizeof(netUser));
+    if (netPrefs.isKey("mp")) netPrefs.getString("mp", netPass, sizeof(netPass));
+    if (netPrefs.isKey("mh")) netPrefs.getString("mh", netHost, sizeof(netHost));
     netPort = netPrefs.getUShort("mo", NET_DEFAULT_PORT);
   }
   if (netHost[0] == '\0') strcpy(netHost, NET_DEFAULT_HOST);

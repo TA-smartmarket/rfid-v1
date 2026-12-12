@@ -107,6 +107,7 @@ struct Preferences {
   }
   size_t putString(const char *key, const char *value) { strings[key] = value; return strlen(value); }
   bool remove(const char *key) { strings.erase(key); numbers.erase(key); return true; }
+  bool isKey(const char *key) { return strings.count(key) > 0 || numbers.count(key) > 0; }
   uint8_t getUChar(const char *key, uint8_t fallback) { return numbers.count(key) ? numbers[key] : fallback; }
   size_t putUChar(const char *key, uint8_t v) { numbers[key] = v; return 1; }
   uint16_t getUShort(const char *key, uint16_t fallback) { return numbers.count(key) ? numbers[key] : fallback; }
