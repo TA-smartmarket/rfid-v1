@@ -269,6 +269,27 @@
           <label class="check"><input type="checkbox" id="optSound"> bunyi saat barang masuk/keluar</label>
           <label class="check"><input type="checkbox" id="optCompact"> label ringkas</label>
           <label class="field"><span class="label">URL WEBSOCKET</span><input class="input" id="optWsUrl" value="ws://localhost:8787/ws" spellcheck="false"></label>
+          <div class="net-config" id="netConfig">
+            <p class="kicker">WI-FI ESP32</p>
+            <p class="hint">dikirim lewat serial ke esp32 (disimpan di nvs, maksimal 3) · password tidak ditampilkan ulang dan disensor di log</p>
+            <label class="field"><span class="label">SSID</span><input class="input" id="netSsid" maxlength="32" spellcheck="false" autocomplete="off"></label>
+            <label class="field"><span class="label">PASSWORD</span><input class="input" id="netPass" type="password" maxlength="64" autocomplete="new-password"></label>
+            <div class="net-actions">
+              <button class="btn sm" id="btnWifiSave" type="button">Simpan ke ESP32</button>
+              <button class="btn sm" id="btnNetStatus" type="button">Cek koneksi</button>
+            </div>
+            <ul class="net-list" id="netList"></ul>
+            <p class="kicker">AKUN BROKER MQTT</p>
+            <label class="field"><span class="label">USER</span><input class="input" id="mqttUser" maxlength="64" spellcheck="false" autocomplete="off"></label>
+            <label class="field"><span class="label">PASSWORD</span><input class="input" id="mqttPass" type="password" maxlength="64" autocomplete="new-password"></label>
+            <div class="net-actions"><button class="btn sm" id="btnMqttSave" type="button">Simpan akun</button></div>
+            <details>
+              <summary class="label">BROKER LANJUTAN</summary>
+              <label class="field"><span class="label">HOST</span><input class="input" id="mqttHost" value="103-155-224-184.sslip.io" spellcheck="false"></label>
+              <label class="field"><span class="label">PORT</span><input class="input" id="mqttPort" type="number" min="1" max="65535" value="8883"></label>
+              <div class="net-actions"><button class="btn sm" id="btnMqttHost" type="button">Simpan broker</button></div>
+            </details>
+          </div>
         </details>
       </section>
     </aside>

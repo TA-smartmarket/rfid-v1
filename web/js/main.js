@@ -13,6 +13,9 @@ import { createSensorPanel } from './monitor/sensor-panel.js';
 import { icon } from './monitor/icons.js';
 import { SerialSource, serialSupported } from './sources/serial.js';
 import { DemoSource, DEMO_PRODUCTS } from './sources/demo.js';
+import {
+  wifiAddCommand, wifiDelCommand, mqttUserCommand, mqttHostCommand, redactCommand, createNetState, applyNetLine,
+} from './net-config.js';
 import { WebSocketSource } from './sources/websocket.js';
 import { eventsCsv, downloadText, stampForFile } from './export.js';
 
@@ -45,6 +48,7 @@ const ui = new Dashboard();
 const calPanel = new CalPanel($('calPanel'), { send: (cmd) => sendCommand(cmd) });
 const splitter = new LineSplitter();
 let store = TrolleyStore.fromJSON(storage.get(KEY.cart, null));
+const netState = createNetState();   // Wi-Fi/MQTT ESP32 dari log [WIFI]/[MQTT].
 const catalog = new Catalog(parseCatalog(storage.get(KEY.catalog, {})));
 let source = null;
 let scene = null;
@@ -216,6 +220,10 @@ function handleLine(line) {
   panel.line(r, now);
   ui.consoleLine(line, r, now);
   calPanel.line(r, now);
+  if (r.kind === 'log' && applyNetLine(netState, line)) {
+    renderNetList();
+    dirty = true;
+  }
 
   if (r.kind === 'payload') {
     const p = r.payload;
@@ -329,6 +337,13 @@ function trolleyViewModel(t, now) {
   if (s.noiseG !== null) chips.push(chip(`noise ${s.noiseG.toFixed(0)} g`, s.noiseG > 5 ? 'warn' : 'ok', 'Puncak-ke-puncak jendela 10 sampel'));
   if (t.counters.unpaired) chips.push(chip(`${t.counters.unpaired}× tanpa scan`, 'bad'));
   if (s.simulated) chips.push(chip(s.transport === 'serial_placeholder' ? 'tx simulasi' : 'simulasi', '', 'Payload simulated:true'));
+  else if (s.transport === 'mqtt') {
+    const w = netState.wifi;
+    chips.push(chip(w.connected ? `wifi ${w.rssi} dBm` : 'wifi putus', w.connected ? 'ok' : 'warn', w.ssid ? `Wi-Fi ${w.ssid} · IP ${w.ip}` : 'Wi-Fi ESP32'));
+    const mq = netState.mqtt;
+    const mqText = { up: 'mqtt ✓', down: 'mqtt putus', unset: 'mqtt belum diisi' }[mq.state] ?? 'mqtt';
+    chips.push(chip(mq.queue ? `${mqText} · antrean ${mq.queue}` : mqText, mq.state === 'up' ? 'ok' : mq.state === 'unknown' ? '' : 'warn', 'Broker MQTT tim'));
+  }
 
   let subText;
   if (!s.lastSeenAt) subText = 'menunggu data';
@@ -534,8 +549,10 @@ async function sendCommand(cmd) {
     const t = store.active;
     if (t?.items.size && !confirm(`Masih ada ${t.items.size} barang tercatat di troli. TARE hanya boleh saat platform kosong. Lanjutkan?`)) return;
   }
-  ui.consoleLine(text, null, Date.now(), { echo: true });
-  diskLog.client.record('>', text);
+  // Perintah WIFI ADD / MQTT USER tidak pernah ditulis utuh (password).
+  const safe = redactCommand(text);
+  ui.consoleLine(safe, null, Date.now(), { echo: true });
+  diskLog.client.record('>', safe);
   try {
     await source.send(text);
   } catch (err) {
@@ -697,6 +714,37 @@ $('importFile').addEventListener('change', async (e) => {
     showNotice('IMPOR GAGAL', `File bukan JSON katalog yang sah (${err.message}).`);
   }
 });
+
+// ---------- Wi-Fi dan broker ESP32 (perintah WIFI/MQTT/NET, argumen hex) ----------
+function renderNetList() {
+  $('netList').innerHTML = netState.networks.map((s) =>
+    `<li><span>${escapeHtml(s)}</span><button class="btn sm" type="button" data-ssid="${escapeHtml(s)}">Hapus</button></li>`).join('') ||
+    '<li class="hint">daftar jaringan belum dibaca · klik cek koneksi</li>';
+}
+function sendNetCommand(result) {
+  if (result.error) {
+    ui.toast({ level: 'warn', message: result.error });
+    return false;
+  }
+  sendCommand(result.command);
+  return true;
+}
+$('btnWifiSave').addEventListener('click', () => {
+  if (sendNetCommand(wifiAddCommand($('netSsid').value, $('netPass').value))) $('netPass').value = '';
+});
+$('btnNetStatus').addEventListener('click', async () => {
+  await sendCommand('NET');
+  await sendCommand('WIFI LIST');
+});
+$('netList').addEventListener('click', (e) => {
+  const ssid = e.target.closest('button[data-ssid]')?.dataset.ssid;
+  if (ssid !== undefined && confirm(`Hapus jaringan "${ssid}" dari ESP32?`)) sendNetCommand(wifiDelCommand(ssid));
+});
+$('btnMqttSave').addEventListener('click', () => {
+  if (sendNetCommand(mqttUserCommand($('mqttUser').value, $('mqttPass').value))) $('mqttPass').value = '';
+});
+$('btnMqttHost').addEventListener('click', () => sendNetCommand(mqttHostCommand($('mqttHost').value.trim(), $('mqttPort').value)));
+renderNetList();
 
 // ---------- Pengaturan ----------
 $('optAvoidReset').checked = settings.avoidReset;

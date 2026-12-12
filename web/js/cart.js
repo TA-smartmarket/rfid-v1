@@ -33,7 +33,7 @@ export class TrolleyState {
     this.status = {
       weightG: null, stable: false, calibrated: null, tared: null,
       hxOnline: null, noiseG: null, lastSeq: null, lastUptimeMs: null,
-      lastSeenAt: null, simulated: null, transport: null,
+      lastSeenAt: null, simulated: null, transport: null, lastBootId: null,
     };
     this.counters = { unpaired: 0, timeouts: 0, reboots: 0, invalid: 0 };
     this.version = 0;               // Naik setiap state berubah (untuk render).
@@ -100,6 +100,11 @@ export class TrolleyState {
     const notes = [];
     const s = this.status;
 
+    // Firmware MQTT: boot_id berubah = ESP32 restart (lebih andal daripada uptime mundur).
+    if (typeof p.boot_id === 'string') {
+      if (s.lastBootId !== null && p.boot_id !== s.lastBootId) notes.push(this.markReboot('boot_id berubah'));
+      s.lastBootId = p.boot_id;
+    }
     if (s.lastUptimeMs !== null && typeof p.uptime_ms === 'number') {
       if (detectUptimeRollback(s.lastUptimeMs, p.uptime_ms)) {
         notes.push(this.markReboot('uptime mundur'));

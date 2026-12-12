@@ -198,10 +198,12 @@ test('demo: scan saat belum stabil, busy, timeout, unpaired', () => {
 // mengubah hash). Hash direkam ulang 12 Desember 2026 karena simulator meniru aturan keluar
 // baru (berat cocok, WAIT_TAG, field match, beban lepas 30–60 g); tes skenario simulator di
 // bawah lulus lebih dulu. Hash lama (26 November 2026): b29a9659…504269f9.
-// Isi keluaran baru: 18 ITEM_ADDED, 11 ITEM_REMOVED berat cocok, 2 ITEM_REMOVED scan dulu,
+// Direkam ulang lagi 12 Desember 2026 (MQTT): payload memuat boot_id dan transport mqtt, tanpa
+// [TX-SIMULASI]; boot_id memakai satu angka acak sehingga urutan acak bergeser.
+// Isi keluaran (sebelum MQTT): 18 ITEM_ADDED, 11 ITEM_REMOVED berat cocok, 2 ITEM_REMOVED scan dulu,
 // 5 WEIGHT_CHANGED_UNPAIRED, 4 TAG_TIMEOUT.
 const FIXED_PRODUCTS = [{ uid: 'AA000001', weight_g: 250 }, { uid: 'AA000002', weight_g: 174 }, { uid: 'AA000003', weight_g: 600 }];
-const GOLDEN_SHA256 = '0f424b62ca8dc779af311f234936c64c09c6f934c68485f5d04bac4f079077ec';
+const GOLDEN_SHA256 = '9226d36a109ec40ea5d39931cfce11ca0606e82b9a528479c4bf5bb47c2522f2';
 
 function demoOutput(extra = {}) {
   let out = '';

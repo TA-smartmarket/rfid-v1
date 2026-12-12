@@ -3,6 +3,8 @@
 // Logika event (stabil, ambang 20 g, timeout 10 dtk, busy) meniru serviceWeightEvents(),
 // termasuk barang keluar dengan berat cocok, WAIT_TAG, dan scan konfirmasi.
 
+import { fromHex } from '../net-config.js';
+
 const DEVICE_ID = 'TROLLEY_SENSOR_01';
 const THRESHOLD_G = 20;
 const MATCH_TOLERANCE_G = 10;     // Berat turun vs berat masuk (firmware MATCH_TOLERANCE_G).
@@ -45,6 +47,9 @@ export class DemoFirmware {
   // Bawaan 0 menghasilkan keluaran yang sama persis dengan simulator sebelumnya.
   constructor({ emit, products = [], rng = Math.random, auto = true, startMs = 0, driftGPerMin = 0 }) {
     this.emit = emit;               // (text) => void, teks berakhiran \n
+    this.wifiNets = [];             // Simulasi NVS trolley_net (SSID saja).
+    this.mqttUser = '';
+    this.mqttHost = '103-155-224-184.sslip.io:8883';
     this.products = products;       // [{ uid, weight_g }]
     this.rng = rng;
     this.auto = auto;
@@ -76,6 +81,7 @@ export class DemoFirmware {
     this.cal = null;                // Wizard kalibrasi: { step, at, ... } atau null.
     this.referenceG = 0;            // Beban acuan wizard di platform.
     this.calLoadOnPlatform = false; // Seperti firmware: angkat beban acuan tanpa alarm.
+    this.newBootId();
     this.boot();
   }
 
@@ -86,7 +92,8 @@ export class DemoFirmware {
   boot() {
     this.line('');
     this.line('SMART MARKET - RC522 + HX711 - satu ESP32');
-    this.line('Seluruh TX/RX server pada versi ini adalah SIMULASI.');
+    this.line('TX: Serial + MQTT lewat Wi-Fi. RX: topik MQTT cmd, atau RX ... di Serial (simulasi).');
+    this.line(`Jaringan: boot_id=${this.bootId}; ${this.wifiNets.length} jaringan Wi-Fi tersimpan; broker ${this.mqttHost}; akun ${this.mqttUser ? 'ada' : 'belum diisi'}.`);
     this.line(`Kalibrasi tersimpan: ${this.calibrated ? 'ada' : 'belum ada'}. TARE tetap wajib setelah boot.`);
     this.line('RC522 VersionReg=0xB2; komunikasi awal=terdeteksi');
     this.line('[DEMO] Data ini dari simulator di browser, bukan hardware.');
@@ -124,11 +131,10 @@ export class DemoFirmware {
     const d = delta !== null && this.weightValid ? f1(delta) : 'null';
     const u = uid ? `"${uid}"` : 'null';
     const m = match ? `"${match}"` : 'null';
-    this.line('[TX-SIMULASI] Data sudah ditransfer ke ESP utama (SIMULASI; hanya Serial Monitor).');
-    this.line(`{"device_id":"${DEVICE_ID}","seq":${this.seq},"uptime_ms":${this.uptime},` +
+    this.line(`{"device_id":"${DEVICE_ID}","boot_id":"${this.bootId}","seq":${this.seq},"uptime_ms":${this.uptime},` +
       `"event":"${event}","uid":${u},"weight_g":${w},"delta_g":${d},"match":${m},` +
       `"stable":${this.stable},"calibrated":${this.calibrated},"tared":${this.tared},` +
-      '"hx711_online":true,"simulated":true,"delivered":false,"transport":"serial_placeholder"}');
+      '"hx711_online":true,"simulated":false,"transport":"mqtt"}');
   }
 
   changeLoad(deltaG) {
@@ -312,7 +318,59 @@ export class DemoFirmware {
     else this.scenarioAdd();
   }
 
+  newBootId() {
+    this.bootId = Math.floor(this.rng() * 0xffffffff).toString(16).toUpperCase().padStart(8, '0');
+  }
+
+  // Meniru netHandleCommand() firmware: WIFI/MQTT/NET hanya dari Serial lokal, password tidak dicetak.
+  netCommand(cmd, fromServer) {
+    if (fromServer) {
+      this.line('[NET] Perintah jaringan hanya diterima dari Serial lokal');
+      return;
+    }
+    const [head, sub, a1, a2] = cmd.split(/\s+/);
+    const connect = () => this.later(1500, () => {
+      if (!this.wifiNets.length) return;
+      this.line(`[WIFI] Terhubung "${this.wifiNets[0]}" IP 192.168.1.50 RSSI -58 dBm`);
+      if (this.mqttUser) this.line(`[MQTT] Terhubung ke ${this.mqttHost}`);
+    });
+    if (head === 'NET') {
+      if (this.wifiNets.length) this.line(`[WIFI] Terhubung "${this.wifiNets[0]}" IP 192.168.1.50 RSSI -58 dBm`);
+      else this.line('[WIFI] Status: tidak terhubung; 0/3 jaringan tersimpan');
+      if (this.mqttUser) this.line(`[MQTT] Status: ${this.wifiNets.length ? 'terhubung' : 'putus'}; host ${this.mqttHost}; user "${this.mqttUser}"; antrean 0`);
+      else this.line(`[MQTT] Status: akun broker belum diisi; host ${this.mqttHost}`);
+    } else if (head === 'WIFI' && sub === 'LIST') {
+      this.line(`[WIFI] Tersimpan ${this.wifiNets.length}/3 jaringan`);
+      this.wifiNets.forEach((s, i) => this.line(`[WIFI] Jaringan ${i + 1} hex=${[...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()} "${s}"`));
+    } else if (head === 'WIFI' && sub === 'ADD' && fromHex(a1 ?? 'X')) {
+      const ssid = fromHex(a1);
+      if (!this.wifiNets.includes(ssid)) {
+        if (this.wifiNets.length >= 3) {
+          this.line('[WIFI] Ditolak: sudah 3 jaringan tersimpan; hapus salah satu dulu');
+          return;
+        }
+        this.wifiNets.push(ssid);
+      }
+      this.line(`[WIFI] Disimpan "${ssid}" (${this.wifiNets.length}/3); menyambung ulang`);
+      connect();
+    } else if (head === 'WIFI' && sub === 'DEL' && fromHex(a1 ?? 'X')) {
+      const ssid = fromHex(a1);
+      this.wifiNets = this.wifiNets.filter((s) => s !== ssid);
+      this.line(`[WIFI] Dihapus "${ssid}" (${this.wifiNets.length}/3)`);
+    } else if (head === 'MQTT' && sub === 'USER' && fromHex(a1 ?? 'X') && a2) {
+      this.mqttUser = fromHex(a1);
+      this.line(`[MQTT] Akun disimpan: user "${this.mqttUser}"`);
+      connect();
+    } else if (head === 'MQTT' && sub === 'HOST' && fromHex(a1 ?? 'X') && Number(a2) > 0) {
+      this.mqttHost = `${fromHex(a1)}:${Number(a2)}`;
+      this.line(`[MQTT] Broker disimpan: ${this.mqttHost}`);
+    } else {
+      this.line('[NET] Format: WIFI ADD <ssid-hex> <pass-hex> | WIFI DEL <ssid-hex> | WIFI LIST | MQTT USER <user-hex> <pass-hex> | MQTT HOST <host-hex> <port> | NET');
+    }
+  }
+
   reboot() {
+    this.newBootId();
     this.bootMs = this.now;
     this.seq = 0;
     this.tared = false;
@@ -340,6 +398,10 @@ export class DemoFirmware {
   }
 
   handle(cmd, fromServer) {
+    if (/^(WIFI|MQTT)(\s|$)|^NET$/.test(cmd)) {
+      this.netCommand(cmd, fromServer);
+      return;
+    }
     const isTare = cmd === 'T' || cmd === 'TARE';
     const isWizard = cmd === 'C';
     const isOldCal = cmd.startsWith('CAL ');

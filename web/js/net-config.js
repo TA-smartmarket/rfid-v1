@@ -1,0 +1,84 @@
+// Perintah konfigurasi jaringan firmware (WIFI/MQTT/NET) dan status dari log [WIFI]/[MQTT].
+// Murni: tanpa DOM. Argumen dikirim sebagai hex UTF-8 huruf besar karena firmware mengubah
+// baris perintah ke huruf besar dan bridge hanya menerima karakter [A-Z0-9 _.:-].
+
+const MASK = '••••';
+
+export function toHex(text) {
+  return [...new TextEncoder().encode(String(text))].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+export function fromHex(hex) {
+  if (!/^(?:[0-9A-F]{2})*$/i.test(hex)) return null;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  return new TextDecoder().decode(bytes);
+}
+
+const byteLength = (text) => new TextEncoder().encode(String(text)).length;
+
+// Mengembalikan { command } atau { error } (batas sama dengan firmware).
+export function wifiAddCommand(ssid, password) {
+  if (byteLength(ssid) < 1 || byteLength(ssid) > 32) return { error: 'SSID harus 1–32 byte.' };
+  if (byteLength(password) > 64) return { error: 'Password Wi-Fi maksimal 64 byte.' };
+  return { command: `WIFI ADD ${toHex(ssid)}${password ? ` ${toHex(password)}` : ''}` };
+}
+
+export function wifiDelCommand(ssid) {
+  return { command: `WIFI DEL ${toHex(ssid)}` };
+}
+
+export function mqttUserCommand(user, password) {
+  if (byteLength(user) < 1 || byteLength(user) > 64) return { error: 'User broker harus 1–64 byte.' };
+  if (byteLength(password) < 1 || byteLength(password) > 64) return { error: 'Password broker harus 1–64 byte.' };
+  return { command: `MQTT USER ${toHex(user)} ${toHex(password)}` };
+}
+
+export function mqttHostCommand(host, port) {
+  const p = Number(port);
+  if (byteLength(host) < 1 || byteLength(host) > 64) return { error: 'Host broker harus 1–64 byte.' };
+  if (!Number.isInteger(p) || p < 1 || p > 65535) return { error: 'Port harus 1–65535.' };
+  return { command: `MQTT HOST ${toHex(host)} ${p}` };
+}
+
+// Versi aman untuk konsol, log disk, sesi, dan laporan bug: password tidak pernah ditulis.
+export function redactCommand(command) {
+  const m = /^(WIFI ADD|MQTT USER)\s+([0-9A-F]+)(?:\s+\S+)?\s*$/i.exec(String(command).trim());
+  if (!m) return command;
+  const name = fromHex(m[2]);
+  return `${m[1].toUpperCase()} "${name ?? m[2]}" ${MASK}`;
+}
+
+export function createNetState() {
+  return { wifi: { connected: false, ssid: null, ip: null, rssi: null }, mqtt: { state: 'unknown', queue: 0 }, networks: [] };
+}
+
+// Memperbarui state dari satu baris log firmware. Mengembalikan true bila state berubah.
+export function applyNetLine(state, line) {
+  let m;
+  if ((m = /^\[WIFI\] Terhubung "(.*)" IP (\S+) RSSI (-?\d+) dBm/.exec(line))) {
+    state.wifi = { connected: true, ssid: m[1], ip: m[2], rssi: Number(m[3]) };
+  } else if (/^\[WIFI\] (Putus|Status: tidak terhubung|Gagal menyambung)/.test(line)) {
+    state.wifi = { connected: false, ssid: null, ip: null, rssi: null };
+    if (state.mqtt.state === 'up') state.mqtt.state = 'down';
+  } else if ((m = /^\[WIFI\] Tersimpan (\d+)\/\d+ jaringan/.exec(line))) {
+    state.networks = [];
+  } else if ((m = /^\[WIFI\] Jaringan \d+ hex=([0-9A-F]+) /.exec(line))) {
+    const ssid = fromHex(m[1]);
+    if (ssid !== null && !state.networks.includes(ssid)) state.networks.push(ssid);
+  } else if ((m = /^\[WIFI\] Disimpan "(.*)" \(/.exec(line))) {
+    if (!state.networks.includes(m[1])) state.networks.push(m[1]);
+  } else if ((m = /^\[WIFI\] Dihapus "(.*)" \(/.exec(line))) {
+    state.networks = state.networks.filter((s) => s !== m[1]);
+  } else if (/^\[MQTT\] Terhubung/.test(line) || /^\[MQTT\] Status: terhubung/.test(line)) {
+    state.mqtt = { ...state.mqtt, state: 'up' };
+  } else if (/^\[MQTT\] (Putus|Status: putus)/.test(line)) {
+    state.mqtt = { ...state.mqtt, state: 'down' };
+  } else if (/^\[MQTT\] Status: akun broker belum diisi/.test(line)) {
+    state.mqtt = { ...state.mqtt, state: 'unset' };
+  } else {
+    return false;
+  }
+  if ((m = /antrean (\d+)/.exec(line))) state.mqtt.queue = Number(m[1]);
+  return true;
+}

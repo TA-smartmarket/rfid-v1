@@ -59,6 +59,7 @@ export function validatePayload(p) {
   if (!isNullableNumber(p.weight_g ?? null)) return 'weight_g tidak sah';
   if (!isNullableNumber(p.delta_g ?? null)) return 'delta_g tidak sah';
   if (p.match !== undefined && p.match !== null && !MATCH_VALUES.has(p.match)) return 'match tidak sah';
+  if (p.boot_id !== undefined && !/^[0-9A-F]{8}$/i.test(p.boot_id)) return 'boot_id tidak sah';
   if ((p.event === 'ITEM_ADDED' || p.event === 'ITEM_REMOVED') &&
       (!p.uid || typeof p.delta_g !== 'number')) {
     return `${p.event} tanpa uid/delta_g`;

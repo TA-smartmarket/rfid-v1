@@ -239,7 +239,8 @@ for (const seed of [1, 7]) {
       totalG += g;
     }
     assert.match(last.total, new RegExp(`^${rows.length} barang · \\d+\\.\\d{3} kg$`));
-    assert.ok(Math.abs(Number(last.total.split(' · ')[1].replace(' kg', '')) * 1000 - totalG) < 2, last.total);
+    // Tiap baris dan total dibulatkan ke 1 g, jadi selisih maksimal 0,5 g per baris + 0,5 g.
+    assert.ok(Math.abs(Number(last.total.split(' · ')[1].replace(' kg', '')) * 1000 - totalG) <= rows.length * 0.5 + 0.5, last.total);
     assert.ok(last.log.every((r) => !('Produk' in r)));
     assert.equal(last.sumber, 'DEMO (simulator, bukan alat)');
     assert.match(last.perangkat, /^TROLLEY_SENSOR_01 · seq \d+$/);
