@@ -254,7 +254,7 @@ simulasi dengan beberapa seed.
 
 ## Dashboard daring (`bridge.mjs --mqtt --server`)
 
-Dibuat 14 Desember 2026 (keputusan K-15, spec `docs/superpowers/specs/2026-12-14-dashboard-rfid-daring-design.md`). Tujuannya membuka dashboard 3D dari ponsel di mana saja tanpa laptop menyala. Alamat rencananya `https://rfid.103-155-224-184.sslip.io`; **per 14 Desember 2026 belum di-deploy ke server tim** (status di `docs/status-dan-uji.md`).
+Dibuat 14 Desember 2026 (keputusan K-15, spec `docs/superpowers/specs/2026-12-14-dashboard-rfid-daring-design.md`). Tujuannya membuka dashboard 3D dari ponsel di mana saja tanpa laptop menyala. Alamatnya `https://rfid.103-155-224-184.sslip.io`, di-deploy ke server tim 14 Desember 2026 sebagai proses pm2 `rfid-dashboard` (status uji di `docs/status-dan-uji.md`).
 
 ```bash
 cd web/tools/bridge

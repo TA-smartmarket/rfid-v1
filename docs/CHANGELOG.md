@@ -118,6 +118,8 @@ Keputusan baru: K-14 sampai K-17 di [`keputusan.md`](keputusan.md). Spec: `docs/
 **Uji di alat** (jurnal 3.4)
 
 - Node-RED menerima log `[SENSOR]` dan status ESP32 fisik lewat MQTT (no. 1). Firmware sesudah `c3bf582` berjalan di alat (no. 2). DNS jaringan tamu kampus membelokkan `*.sslip.io` (no. 3).
+- Akun broker ESP32 diganti lewat Pengaturan ke akun yang bukan akun broker (15:10), sehingga broker menolak ESP32 sejak 15:11; status retained tetap `online` karena putus normal tidak memicu LWT (no. 5). Form broker di dashboard diberi petunjuk.
+- Dashboard daring di-deploy ke `https://rfid.103-155-224-184.sslip.io` (pm2 `rfid-dashboard`) dan diuji lewat internet tanpa data ESP32 (no. 6).
 
 **Dokumen**
 

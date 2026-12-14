@@ -2,7 +2,7 @@
 
 Disusun 22 Oktober 2026, ditulis ulang 14 Desember 2026 setelah keputusan Wi-Fi + MQTT (K-12, 12 Des 2026) dan dashboard daring (K-15, 14 Des 2026). Sumber: `src/main.cpp`, `src/net.cpp`, [`firmware.md`](firmware.md), [`mqtt.md`](mqtt.md), dan [`keputusan.md`](keputusan.md).
 
-Garis penuh menunjukkan alur yang ada di kode per 14 Desember 2026. Garis putus-putus menunjukkan bagian yang dikerjakan anggota tim lain atau belum di-deploy. Keberadaan kode tidak berarti sudah diuji di hardware; status pengujian hanya ada di [`status-dan-uji.md`](status-dan-uji.md).
+Garis penuh menunjukkan alur yang ada di kode per 14 Desember 2026. Garis putus-putus menunjukkan bagian yang dikerjakan anggota tim lain atau jalur opsional. Keberadaan kode tidak berarti sudah diuji di hardware; status pengujian hanya ada di [`status-dan-uji.md`](status-dan-uji.md).
 
 Berkas `arsitektur.drawio` masih menggambar rencana lama (UART ke ESP32-S3) dan belum digambar ulang per 14 Desember 2026; pakai diagram di bawah sebagai acuan.
 
@@ -37,7 +37,7 @@ flowchart TB
 
     subgraph SERVER["Server tim (Caddy)"]
         NR["Node-RED: Smart Market · RFID<br/>nodered.…/dashboard/rfid"]
-        ONLINE["bridge.mjs --mqtt --server + login<br/>rfid.… (belum di-deploy per 14 Des)"]
+        ONLINE["bridge.mjs --mqtt --server + login<br/>rfid.… (di-deploy 14 Des, pm2)"]
     end
     BROKER --> NR
     BROKER --> ONLINE
@@ -68,7 +68,7 @@ flowchart TB
 2. `sendToServer()` memicu pola LED/buzzer, mencetak JSON ke Serial, lalu menyerahkan payload ke task `net_tx` untuk di-publish ke topik `event`. Saat broker putus, event penting disimpan di antrean offline (maksimal 50).
 3. Log penting (`[SENSOR]` tiap detik, `[WIFI]`, `[MQTT]`, umpan balik wizard) di-publish ke topik `log`; status `online` (retained) dan LWT `offline` ke topik `status`.
 4. Perintah masuk dari Serial, `RX` (simulasi), atau topik `cmd`. Dari jaringan hanya `T`, `S`, `PING`, wizard `C`/`X`/massa, `NET`, dan `WIFI LIST/ADD/DEL` yang diterima ([`firmware.md`](firmware.md) bagian 6.1).
-5. Konsumen data: Node-RED tim (`/dashboard/rfid`, MQTT In), dashboard web 3D di laptop (Web Serial atau `bridge.mjs`), dan dashboard daring `bridge.mjs --mqtt --server` dengan login (kode ada sejak 14 Des 2026; belum di-deploy).
+5. Konsumen data: Node-RED tim (`/dashboard/rfid`, MQTT In), dashboard web 3D di laptop (Web Serial atau `bridge.mjs`), dan dashboard daring `bridge.mjs --mqtt --server` dengan login (di-deploy ke server tim 14 Des 2026 di `https://rfid.103-155-224-184.sslip.io`).
 
 ## Bagian di luar repo ini
 

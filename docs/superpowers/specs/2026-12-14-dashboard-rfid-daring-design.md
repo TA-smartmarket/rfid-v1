@@ -1,6 +1,6 @@
 # Desain: dashboard RFID daring di `rfid.103-155-224-184.sslip.io`
 
-Dibuat 14 Desember 2026 dari sesi brainstorming. Status per 14 Desember 2026: disetujui pemilik, kode diimplementasikan hari yang sama (`7b24667`, `d7fc697`, `2123aff`, `c007041`); belum di-deploy ke server tim. Status terkini hanya di `docs/status-dan-uji.md`; keputusan K-15 sampai K-17 di `docs/keputusan.md`. Melengkapi [spec MQTT 12 Desember 2026](2026-12-12-mqtt-wifi-design.md): daftar perintah topik `cmd` diperluas.
+Dibuat 14 Desember 2026 dari sesi brainstorming. Status per 14 Desember 2026: disetujui pemilik, kode diimplementasikan hari yang sama (`7b24667`, `d7fc697`, `2123aff`, `c007041`); di-deploy ke server tim malam harinya (pm2 `rfid-dashboard`, `sudo subdomain add rfid 8787`). Status terkini hanya di `docs/status-dan-uji.md`; keputusan K-15 sampai K-17 di `docs/keputusan.md`. Melengkapi [spec MQTT 12 Desember 2026](2026-12-12-mqtt-wifi-design.md): daftar perintah topik `cmd` diperluas.
 
 ## 1. Latar belakang
 

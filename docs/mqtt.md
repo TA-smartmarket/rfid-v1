@@ -5,10 +5,10 @@ Untuk anggota tim yang membaca data sensor (aplikasi, kasir, Node-RED). Spec: [`
 ## Broker
 
 - Alamat: `mqtts://103-155-224-184.sslip.io:8883` (TLS). Sertifikat diverifikasi dengan bundel CA bawaan ESP32.
-- Akun: diberikan pemegang server; **tidak pernah ditulis di repo**. ESP32 menerimanya dari dashboard (disimpan di NVS).
+- Akun: akun broker MQTT dari pemegang server, **bukan** akun login server (SSH) atau Node-RED; **tidak pernah ditulis di repo**. ESP32 menerimanya dari dashboard (disimpan di NVS). Akun yang salah membuat broker menolak ESP32 (`not authorised`) terus-menerus, dan karena pergantian akun memutus sambungan dengan rapi, status retained tetap `online` tanpa LWT `offline` (kejadian 14 Des 2026).
 - Nama host broker adalah domain utama, bukan `nodered.`: sertifikat port 8883 hanya berlaku untuk `103-155-224-184.sslip.io`.
 - Klien `client_id` ESP32 = `device_id`. `MQTT HOST` dengan port 1883 tetap memakai TLS.
-- Contoh penerima (per 14 Des 2026): dashboard Node-RED `https://nodered.103-155-224-184.sslip.io/dashboard/rfid` (flow `web/nodered/`, berlangganan `+/event`, `+/log`, `+/status`) dan dashboard daring `bridge.mjs --mqtt --server` (alamat rencana `https://rfid.103-155-224-184.sslip.io`; belum di-deploy per 14 Des 2026).
+- Contoh penerima (per 14 Des 2026): dashboard Node-RED `https://nodered.103-155-224-184.sslip.io/dashboard/rfid` (flow `web/nodered/`, berlangganan `+/event`, `+/log`, `+/status`) dan dashboard daring `bridge.mjs --mqtt --server` di `https://rfid.103-155-224-184.sslip.io` (di-deploy 14 Des 2026).
 - Jaringan kampus menutup port 8883 dan menyadap TLS (penerbit sertifikat palsu `ns4.edge.telkomuniversity.ac.id`). Pada 14 Des 2026 DNS jaringan tamu kampus juga membelokkan `*.103-155-224-184.sslip.io` ke `10.254.11.34`. Uji dari hotspot atau jaringan lain.
 
 ## Topik
@@ -62,4 +62,4 @@ mosquitto_pub -h 103-155-224-184.sslip.io -p 8883 --capath /etc/ssl/certs \
   -u <user> -P <pass> -t 'smartmarket/trolley/TROLLEY_SENSOR_01/cmd' -m S -q 1
 ```
 
-Dashboard tanpa kabel di laptop: `cd web/tools/bridge && MQTT_USER=… MQTT_PASS=… node bridge.mjs --mqtt`, lalu buka `http://localhost:8787/?ws=auto`. Dashboard daring untuk ponsel (alamat rencana `https://rfid.103-155-224-184.sslip.io`, dengan login): lihat `web/README.md`.
+Dashboard tanpa kabel di laptop: `cd web/tools/bridge && MQTT_USER=… MQTT_PASS=… node bridge.mjs --mqtt`, lalu buka `http://localhost:8787/?ws=auto`. Dashboard daring untuk ponsel: `https://rfid.103-155-224-184.sslip.io` (dengan login; lihat `web/README.md`).
