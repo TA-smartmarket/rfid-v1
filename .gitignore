@@ -3,3 +3,17 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+web/tools/bridge/node_modules
+web/node_modules
+
+# Konteks pribadi Claude Code: jangan pernah masuk repo publik.
+CLAUDE.local.md
+CLAUDE.smart-market-konteks.*.md
+.claude/settings.local.json
+
+# Log uji dashboard (web/tools/serve.mjs): data lokal, tidak masuk repo.
+logs/
+# Akun broker MQTT untuk bridge --mqtt (rahasia)
+web/tools/bridge/mqtt.local.json
+# Akun login dashboard daring (bridge --server): hash password dan kunci HMAC sesi (rahasia)
+web/tools/bridge/auth.local.json

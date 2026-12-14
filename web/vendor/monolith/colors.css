@@ -1,0 +1,108 @@
+/* ============================================================
+   MONOLITH — COLOR TOKENS
+   Monochrome, cold near-black. Hue anchored ~225 (slight blue tint).
+   Color is a signal, not decoration. The accent is WHITE.
+   ============================================================ */
+
+:root {
+  /* --- Base ramp: deepest void -> elevated surface --------- */
+  --c-bg-0: #06080b;   /* void / behind-everything, OLED black */
+  --c-bg-1: #0a0d13;   /* app background */
+  --c-bg-2: #0e121a;   /* panel / surface */
+  --c-bg-3: #141923;   /* elevated card */
+  --c-bg-4: #1b212d;   /* hover / overlay fill */
+  --c-bg-5: #232b39;   /* active / pressed fill */
+
+  /* --- Hairlines & borders -------------------------------- */
+  --c-line-1: #171d27;  /* faint divider */
+  --c-line-2: #232b37;  /* default border */
+  --c-line-3: #303a49;  /* strong border */
+  --c-line-4: #44515f;  /* hover border */
+
+  /* --- Foreground / text ramp ----------------------------- */
+  --c-fg-0: #f4f7fa;   /* brightest — headings, "white" */
+  --c-fg-1: #c3ccd6;   /* primary body text */
+  --c-fg-2: #8b95a2;   /* secondary / labels */
+  --c-fg-3: #5c6573;   /* muted / placeholder / disabled */
+  --c-fg-4: #3d4651;   /* faint / decorative */
+
+  /* --- Accent: monochrome white signal -------------------- */
+  --c-accent: #f4f7fa;
+  --c-accent-rgb: 244 247 250; /* @kind other */
+  --c-accent-dim: #aab4c0;
+  --c-accent-soft: rgba(244, 247, 250, 0.08);
+  --c-accent-line: rgba(244, 247, 250, 0.22);
+
+  /* --- Semantic (desaturated, cool-leaning) --------------- */
+  --c-ok: #4ee79a;      --c-ok-dim: #2f8f63;     --c-ok-soft: rgba(78, 231, 154, 0.12);
+  --c-warn: #f0bd4f;    --c-warn-dim: #9c7a2b;   --c-warn-soft: rgba(240, 189, 79, 0.12);
+  --c-danger: #f0726b;  --c-danger-dim: #a3433d; --c-danger-soft: rgba(240, 114, 107, 0.12);
+  --c-info: #5fb0f2;    --c-info-dim: #3a6f9c;   --c-info-soft: rgba(95, 176, 242, 0.12);
+
+  /* ========================================================
+     SEMANTIC ALIASES — reference THESE in components.
+     ======================================================== */
+  --bg-app: var(--c-bg-1);
+  --bg-surface: var(--c-bg-2);
+  --bg-elevated: var(--c-bg-3);
+  --bg-hover: var(--c-bg-4);
+  --bg-active: var(--c-bg-5);
+  --bg-inset: var(--c-bg-0);
+
+  --surface-card: var(--c-bg-2);
+  --surface-overlay: rgba(8, 11, 16, 0.72);
+
+  --border-subtle: var(--c-line-1);
+  --border-default: var(--c-line-2);
+  --border-strong: var(--c-line-3);
+  --border-hover: var(--c-line-4);
+
+  --text-strong: var(--c-fg-0);
+  --text-body: var(--c-fg-1);
+  --text-muted: var(--c-fg-2);
+  --text-faint: var(--c-fg-3);
+  --text-disabled: var(--c-fg-4);
+  --text-on-accent: #07090d;
+
+  --accent: var(--c-accent);
+  --accent-rgb: var(--c-accent-rgb); /* @kind other */
+  --accent-dim: var(--c-accent-dim);
+  --accent-soft: var(--c-accent-soft);
+  --accent-line: var(--c-accent-line);
+  --focus-ring: var(--c-accent);
+
+  --status-ok: var(--c-ok);
+  --status-warn: var(--c-warn);
+  --status-danger: var(--c-danger);
+  --status-info: var(--c-info);
+}
+
+/* ============================================================
+   ACCENT THEMES — the optional signal tint.
+   Set data-accent on :root (or any container) to recolor accents.
+   Default ("mono") keeps the system pure white.
+   ============================================================ */
+[data-accent="green"] {
+  --accent: #4ee79a;  --accent-rgb: 78 231 154; /* @kind other */
+  --accent-dim: #2f8f63;
+  --accent-soft: rgba(78, 231, 154, 0.10);
+  --accent-line: rgba(78, 231, 154, 0.28);
+  --focus-ring: #4ee79a;
+  --text-on-accent: #04130b;
+}
+[data-accent="amber"] {
+  --accent: #f0bd4f;  --accent-rgb: 240 189 79; /* @kind other */
+  --accent-dim: #9c7a2b;
+  --accent-soft: rgba(240, 189, 79, 0.10);
+  --accent-line: rgba(240, 189, 79, 0.28);
+  --focus-ring: #f0bd4f;
+  --text-on-accent: #140f02;
+}
+[data-accent="cyan"] {
+  --accent: #46d6e6;  --accent-rgb: 70 214 230; /* @kind other */
+  --accent-dim: #2c8893;
+  --accent-soft: rgba(70, 214, 230, 0.10);
+  --accent-line: rgba(70, 214, 230, 0.28);
+  --focus-ring: #46d6e6;
+  --text-on-accent: #021316;
+}

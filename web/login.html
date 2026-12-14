@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex">
+  <title>Masuk · Dashboard RFID</title>
+  <!-- Dashboard daring (bridge.mjs --server). Spec: docs/superpowers/specs/2026-12-14-dashboard-rfid-daring-design.md -->
+  <link rel="stylesheet" href="vendor/monolith/fonts.css">
+  <link rel="stylesheet" href="vendor/monolith/colors.css">
+  <link rel="stylesheet" href="vendor/monolith/typography.css">
+  <link rel="stylesheet" href="vendor/monolith/spacing.css">
+  <link rel="stylesheet" href="vendor/monolith/effects.css">
+  <link rel="stylesheet" href="vendor/monolith/base.css">
+  <link rel="stylesheet" href="css/login.css">
+  <script type="module" src="js/login.js"></script>
+</head>
+<body>
+  <main class="login">
+    <form class="login-card" method="post" action="/login" autocomplete="on">
+      <p class="login-kicker">SMART MARKET · NODE SENSOR</p>
+      <h1 class="login-title">DASHBOARD RFID</h1>
+      <p class="login-sub">RFID 13,56 MHZ + LOAD CELL · TROLI</p>
+      <p class="login-alert" id="pesan" role="alert" hidden></p>
+      <label class="login-field">
+        <span class="login-label">USERNAME</span>
+        <input class="login-input" name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+      </label>
+      <label class="login-field">
+        <span class="login-label">PASSWORD</span>
+        <input class="login-input" type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <input type="hidden" name="next" id="next" value="/">
+      <button class="login-btn" type="submit">MASUK</button>
+      <p class="login-foot">Sesi berlaku 30 hari di perangkat ini. Tombol KELUAR ada di Pengaturan.</p>
+    </form>
+  </main>
+</body>
+</html>

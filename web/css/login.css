@@ -1,0 +1,100 @@
+/* Halaman login dashboard daring. Hanya token Monolith (web/vendor/monolith/); tanpa kode warna langsung. */
+
+.login {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background-image: var(--grid-dot);
+  background-size: var(--grid-dot-size) var(--grid-dot-size);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-8) var(--space-7);
+  background: var(--surface-card);
+  border: var(--border-width) solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.login-kicker,
+.login-label {
+  margin: 0;
+  font-size: var(--type-kicker-size);
+  font-weight: var(--type-kicker-weight);
+  letter-spacing: var(--type-kicker-tracking);
+  color: var(--text-muted);
+}
+
+.login-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--text-strong);
+}
+
+.login-sub,
+.login-foot {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.login-sub { margin-top: calc(-1 * var(--space-3)); }
+
+.login-alert {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--status-danger);
+  border: var(--border-width) solid var(--status-danger);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.login-input {
+  width: 100%;
+  height: var(--control-h-lg);
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-size: var(--text-base);
+  color: var(--text-strong);
+  background: var(--bg-inset);
+  border: var(--border-width) solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.login-input:hover { border-color: var(--border-hover); }
+.login-input:focus { border-color: var(--accent); outline: none; box-shadow: var(--ring-focus); }
+
+.login-btn {
+  height: var(--control-h-lg);
+  margin-top: var(--space-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-wider);
+  color: var(--text-on-accent);
+  background: var(--accent);
+  border: var(--border-width) solid var(--accent);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.login-btn:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
+.login-btn:active { transform: translateY(1px); }
