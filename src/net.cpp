@@ -25,6 +25,10 @@ namespace {
 constexpr uint8_t NET_WIFI_MAX = 3;
 constexpr uint32_t NET_WIFI_RETRY_MS = 10000;
 constexpr uint32_t NET_WIFI_CONNECT_TIMEOUT_MS = 15000;
+// Jaringan yang gagal menyambung dilewati selama ini agar jaringan tersimpan lain dicoba (14 Des 2026).
+constexpr uint32_t NET_WIFI_FAIL_COOLDOWN_MS = 60000;
+// Perintah topik cmd terpanjang: WIFI ADD dengan SSID 32 byte dan password 64 byte (hex) = 202 karakter.
+constexpr size_t NET_CMD_MAX = 224;
 constexpr uint8_t NET_QUEUE_MAX = 50;
 constexpr size_t NET_PAYLOAD_MAX = 400;
 constexpr uint8_t NET_EVENT_MAX = 16;
@@ -56,17 +60,21 @@ uint32_t wifiStateMs = 0;
 bool wifiRetryNow = true;
 bool wifiNotFoundReported = false;
 char wifiSsid[33] = "";
+int8_t wifiSlot = -1;  // Indeks netWifi yang sedang dicoba; -1 bila daftar berubah sejak dicoba.
+bool wifiFailed[NET_WIFI_MAX] = {};
+uint32_t wifiFailMs[NET_WIFI_MAX] = {};
 
 esp_mqtt_client_handle_t mqttClient = nullptr;
 bool mqttUp = false;
 
 // Event dari task esp-mqtt ke loop utama.
-enum NetEventType : uint8_t { NEV_CONNECTED, NEV_DISCONNECTED, NEV_PUBLISHED, NEV_COMMAND, NEV_SENT };
+enum NetEventType : uint8_t { NEV_CONNECTED, NEV_DISCONNECTED, NEV_PUBLISHED, NEV_COMMAND, NEV_SENT,
+                              NEV_COMMAND_TOO_LONG };
 struct NetEvent {
   NetEventType type;
-  int msgId;
+  int msgId;  // NEV_COMMAND_TOO_LONG: panjang perintah yang dibuang.
   uint32_t seq;
-  char data[40];
+  char data[NET_CMD_MAX];
 };
 NetEvent netEvents[NET_EVENT_MAX];
 uint8_t netEventHead = 0, netEventCount = 0;
@@ -213,7 +221,12 @@ void mqttHandler(void *, esp_event_base_t, int32_t eventId, void *eventData) {
     case MQTT_EVENT_DATA: {
       const size_t topicLen = strlen(topicCmd);
       if (e->topic_len != static_cast<int>(topicLen) || memcmp(e->topic, topicCmd, topicLen) != 0) return;
-      if (e->data_len <= 0 || e->data_len >= static_cast<int>(sizeof(event.data))) return;
+      if (e->data_len <= 0) return;
+      if (e->data_len >= static_cast<int>(sizeof(event.data))) {
+        event.type = NEV_COMMAND_TOO_LONG;  // Dicatat di loop; sebelum 14 Des 2026 dibuang diam-diam.
+        event.msgId = e->data_len;
+        break;
+      }
       event.type = NEV_COMMAND;
       memcpy(event.data, e->data, e->data_len);
       event.data[e->data_len] = '\0';
@@ -362,14 +375,26 @@ void netServiceWifi() {
     case WIFI_ST_SCANNING: {
       const int found = WiFi.scanComplete();
       if (found == WIFI_SCAN_RUNNING) return;
-      int best = -1, bestRssi = -1000;
+      // Sinyal terkuat dipilih, kecuali jaringan yang baru gagal (password salah) masih dalam masa lewati.
+      // Bila semua kandidat sedang dilewati, yang terkuat tetap dicoba.
+      int best = -1, bestRssi = -1000, cooling = -1, coolingRssi = -1000;
       for (int i = 0; i < found; ++i) {
         for (uint8_t k = 0; k < netWifiCount; ++k) {
-          if (strcmp(WiFi.SSID(i).c_str(), netWifi[k].ssid) == 0 && WiFi.RSSI(i) > bestRssi) {
+          if (strcmp(WiFi.SSID(i).c_str(), netWifi[k].ssid) != 0) continue;
+          const int rssi = WiFi.RSSI(i);
+          const bool skip = wifiFailed[k] && static_cast<uint32_t>(now - wifiFailMs[k]) < NET_WIFI_FAIL_COOLDOWN_MS;
+          if (skip && rssi > coolingRssi) {
+            cooling = k;
+            coolingRssi = rssi;
+          } else if (!skip && rssi > bestRssi) {
             best = k;
-            bestRssi = WiFi.RSSI(i);
+            bestRssi = rssi;
           }
         }
+      }
+      if (best < 0) {
+        best = cooling;
+        bestRssi = coolingRssi;
       }
       WiFi.scanDelete();
       wifiStateMs = now;
@@ -381,6 +406,7 @@ void netServiceWifi() {
       }
       wifiNotFoundReported = false;
       strcpy(wifiSsid, netWifi[best].ssid);
+      wifiSlot = static_cast<int8_t>(best);
       WiFi.begin(netWifi[best].ssid, netWifi[best].pass);
       logLine("[WIFI] Menyambung \"%s\" (RSSI %d dBm)", wifiSsid, bestRssi);
       wifiState = WIFI_ST_CONNECTING;
@@ -388,11 +414,16 @@ void netServiceWifi() {
     }
     case WIFI_ST_CONNECTING:
       if (WiFi.status() == WL_CONNECTED) {
+        if (wifiSlot >= 0) wifiFailed[wifiSlot] = false;
         wifiState = WIFI_ST_UP;
         netPrintIp();
         netStartMqtt();
       } else if (static_cast<uint32_t>(now - wifiStateMs) >= NET_WIFI_CONNECT_TIMEOUT_MS) {
         logLine("[WIFI] Gagal menyambung \"%s\" (password salah atau sinyal lemah)", wifiSsid);
+        if (wifiSlot >= 0) {
+          wifiFailed[wifiSlot] = true;
+          wifiFailMs[wifiSlot] = now;
+        }
         WiFi.disconnect();
         wifiState = WIFI_ST_IDLE;
         wifiStateMs = now;
@@ -407,6 +438,14 @@ void netServiceWifi() {
       return;
   }
 }
+
+// Daftar jaringan berubah: indeks bergeser, jadi penanda gagal dan slot yang dicoba dikosongkan.
+void netResetWifiFails() {
+  memset(wifiFailed, 0, sizeof(wifiFailed));
+  wifiSlot = -1;
+}
+
+bool netWifiActive(const char *ssid) { return wifiState == WIFI_ST_UP && strcmp(wifiSsid, ssid) == 0; }
 
 void netReconnectWifi() {
   netStopMqtt();
@@ -518,10 +557,16 @@ void netService(NetCommandHandler onCommand) {
           if (*p == '\r' || *p == '\n') *p = '\0';
           else *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
         }
-        logLine("[MQTT] Perintah dari topik cmd: %s", cmd);
+        char shown[NET_CMD_MAX];
+        netRedactCommand(cmd, shown, sizeof(shown));  // logLine juga mem-publish ke topik log.
+        logLine("[MQTT] Perintah dari topik cmd: %s", shown);
         if (*cmd) onCommand(cmd);
         break;
       }
+      case NEV_COMMAND_TOO_LONG:
+        logLine("[MQTT] Perintah dari topik cmd terlalu panjang (%d byte, maksimal %u); dibuang", event.msgId,
+                static_cast<unsigned>(NET_CMD_MAX - 1));
+        break;
     }
   }
 #ifdef NET_TX_TASK
@@ -534,6 +579,21 @@ void netService(NetCommandHandler onCommand) {
 void netPublishEvent(const char *json, uint32_t seq, bool important, int qos) {
   if (netTxSubmit(0, json, seq, qos)) return;
   if (important) netQueuePush(json, seq, qos);
+}
+
+void netRedactCommand(const char *command, char *out, size_t outSize) {
+  if (outSize == 0) return;
+  const bool secret = (strncmp(command, "WIFI ", 5) == 0 || strncmp(command, "MQTT ", 5) == 0);
+  const char *sub = secret ? strchr(command, ' ') : nullptr;
+  while (sub != nullptr && *sub == ' ') ++sub;
+  const char *args = sub != nullptr ? strchr(sub, ' ') : nullptr;
+  while (args != nullptr && *args == ' ') ++args;
+  if (args == nullptr || *args == '\0') {
+    snprintf(out, outSize, "%s", command);
+    return;
+  }
+  const char *subEnd = strchr(sub, ' ');
+  snprintf(out, outSize, "%.4s %.*s (argumen disensor)", command, static_cast<int>(subEnd - sub), sub);
 }
 
 void logLine(const char *format, ...) {
@@ -551,8 +611,10 @@ bool netHandleCommand(char *command, bool fromServer) {
   const bool isMqtt = strncmp(command, "MQTT", 4) == 0 && (command[4] == ' ' || command[4] == '\0');
   const bool isNet = strcmp(command, "NET") == 0;
   if (!isWifi && !isMqtt && !isNet) return false;
-  if (fromServer) {
-    logLine("[NET] Perintah jaringan hanya diterima dari Serial lokal");
+  // Sejak 14 Des 2026 NET dan WIFI juga diterima dari topik cmd (dashboard daring). Akun dan alamat broker
+  // tetap hanya dari Serial: satu karakter salah memutus ESP32 dari broker tanpa jalan perbaikan jarak jauh.
+  if (fromServer && isMqtt) {
+    logLine("[NET] Perintah MQTT hanya diterima dari Serial lokal");
     return true;
   }
   if (isNet) {
@@ -571,6 +633,10 @@ bool netHandleCommand(char *command, bool fromServer) {
       logLine("[WIFI] Ditolak: SSID/password harus hex, SSID 1-32 byte, password maksimal 64 byte");
       return true;
     }
+    if (fromServer && netWifiActive(cred.ssid)) {
+      logLine("[WIFI] Ditolak dari jaringan: \"%s\" sedang dipakai; ubah lewat Serial lokal", cred.ssid);
+      return true;
+    }
     uint8_t slot = netWifiCount;
     for (uint8_t i = 0; i < netWifiCount; ++i) {
       if (strcmp(netWifi[i].ssid, cred.ssid) == 0) slot = i;
@@ -581,6 +647,7 @@ bool netHandleCommand(char *command, bool fromServer) {
     }
     netWifi[slot] = cred;
     if (slot == netWifiCount) ++netWifiCount;
+    netResetWifiFails();
     netSaveWifi();
     logLine("[WIFI] Disimpan \"%s\" (%u/%u); menyambung ulang", cred.ssid, static_cast<unsigned>(netWifiCount),
             static_cast<unsigned>(NET_WIFI_MAX));
@@ -591,10 +658,15 @@ bool netHandleCommand(char *command, bool fromServer) {
       logLine("[WIFI] Ditolak: SSID harus hex");
       return true;
     }
+    if (fromServer && netWifiActive(ssid)) {
+      logLine("[WIFI] Ditolak dari jaringan: \"%s\" sedang dipakai; hapus lewat Serial lokal", ssid);
+      return true;
+    }
     for (uint8_t i = 0; i < netWifiCount; ++i) {
       if (strcmp(netWifi[i].ssid, ssid) != 0) continue;
       for (uint8_t j = i + 1; j < netWifiCount; ++j) netWifi[j - 1] = netWifi[j];
       --netWifiCount;
+      netResetWifiFails();
       netSaveWifi();
       logLine("[WIFI] Dihapus \"%s\" (%u/%u)", ssid, static_cast<unsigned>(netWifiCount), static_cast<unsigned>(NET_WIFI_MAX));
       if (strcmp(wifiSsid, ssid) == 0) netReconnectWifi();

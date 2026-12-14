@@ -81,7 +81,8 @@ test('demo: perintah WIFI/MQTT/NET meniru firmware tanpa mencetak password', () 
   assert.ok(out.includes('[WIFI] Disimpan "HP" (1/3)'));
   assert.ok(out.includes('[WIFI] Terhubung "HP" IP 192.168.1.50 RSSI -58 dBm'));
   assert.ok(out.includes('[MQTT] Akun disimpan: user "market"'));
-  assert.ok(out.includes('[NET] Perintah jaringan hanya diterima dari Serial lokal'));
+  // Sejak 14 Des 2026 RX (aturan topik cmd) menerima WIFI; MQTT tetap hanya dari Serial lokal.
+  assert.ok(!out.includes('[NET] Perintah jaringan hanya diterima dari Serial lokal'));
   assert.ok(out.includes(`[WIFI] Jaringan 1 hex=${toHex('HP')} "HP"`));
   assert.ok(!out.includes('rahasia123') && !out.includes('sandi'));
   assert.ok(/"boot_id":"[0-9A-F]{8}"/.test(out) || out.includes('boot_id='));

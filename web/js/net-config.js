@@ -49,6 +49,13 @@ export function redactCommand(command) {
   return `${m[1].toUpperCase()} "${name ?? m[2]}" ${MASK}`;
 }
 
+// Meniru netRedactCommand() firmware (14 Des 2026): argumen WIFI/MQTT diganti "(argumen disensor)".
+// Dipakai simulator untuk baris [RX-SIMULASI] dan [MQTT] Perintah dari topik cmd.
+export function redactFirmwareCommand(command) {
+  const m = /^(WIFI|MQTT) +(\S+) +\S/.exec(command);
+  return m ? `${m[1]} ${m[2]} (argumen disensor)` : command;
+}
+
 export function createNetState() {
   return { wifi: { connected: false, ssid: null, ip: null, rssi: null }, mqtt: { state: 'unknown', queue: 0 }, networks: [] };
 }

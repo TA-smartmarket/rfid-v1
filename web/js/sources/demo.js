@@ -3,7 +3,7 @@
 // Logika event (stabil, ambang 20 g, timeout 10 dtk, busy) meniru serviceWeightEvents(),
 // termasuk barang keluar dengan berat cocok, WAIT_TAG, dan scan konfirmasi.
 
-import { fromHex } from '../net-config.js';
+import { fromHex, redactFirmwareCommand as redactFirmware } from '../net-config.js';
 
 const DEVICE_ID = 'TROLLEY_SENSOR_01';
 const THRESHOLD_G = 20;
@@ -366,13 +366,16 @@ export class DemoFirmware {
     this.bootId = Math.floor(this.rng() * 0xffffffff).toString(16).toUpperCase().padStart(8, '0');
   }
 
-  // Meniru netHandleCommand() firmware: WIFI/MQTT/NET hanya dari Serial lokal, password tidak dicetak.
+  // Meniru netHandleCommand() firmware (14 Des 2026): dari jaringan (RX/topik cmd) NET dan WIFI diterima,
+  // kecuali ADD/DEL untuk jaringan yang sedang dipakai; MQTT hanya dari Serial lokal. Password tidak dicetak.
   netCommand(cmd, fromServer) {
-    if (fromServer) {
-      this.line('[NET] Perintah jaringan hanya diterima dari Serial lokal');
+    const [head, sub, a1, a2] = cmd.split(/\s+/);
+    if (fromServer && head === 'MQTT') {
+      this.line('[NET] Perintah MQTT hanya diterima dari Serial lokal');
       return;
     }
-    const [head, sub, a1, a2] = cmd.split(/\s+/);
+    // Simulator menganggap jaringan pertama yang tersimpan sedang dipakai.
+    const active = (ssid) => fromServer && this.wifiNets[0] === ssid;
     const connect = () => this.later(1500, () => {
       if (!this.wifiNets.length) return;
       this.line(`[WIFI] Terhubung "${this.wifiNets[0]}" IP 192.168.1.50 RSSI -58 dBm`);
@@ -386,6 +389,9 @@ export class DemoFirmware {
     } else if (head === 'WIFI' && sub === 'LIST') {
       this.line(`[WIFI] Tersimpan ${this.wifiNets.length}/3 jaringan`);
       this.wifiNets.forEach((s, i) => this.line(`[WIFI] Jaringan ${i + 1} hex=${[...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()} "${s}"`));
+    } else if (head === 'WIFI' && (sub === 'ADD' || sub === 'DEL') && fromHex(a1 ?? 'X') && active(fromHex(a1))) {
+      const verb = sub === 'ADD' ? 'ubah' : 'hapus';
+      this.line(`[WIFI] Ditolak dari jaringan: "${fromHex(a1)}" sedang dipakai; ${verb} lewat Serial lokal`);
     } else if (head === 'WIFI' && sub === 'ADD' && fromHex(a1 ?? 'X')) {
       const ssid = fromHex(a1);
       if (!this.wifiNets.includes(ssid)) {
@@ -435,7 +441,7 @@ export class DemoFirmware {
     if (!text) return;
     if (text.startsWith('RX ')) {
       const cmd = text.slice(3).trim();
-      this.line(`[RX-SIMULASI] Perintah ESP utama: ${cmd} (input Serial Monitor).`);
+      this.line(`[RX-SIMULASI] Perintah ESP utama: ${redactFirmware(cmd)} (input Serial Monitor).`);
       this.handle(cmd, true);
     } else {
       this.handle(text, false);
@@ -465,23 +471,27 @@ export class DemoFirmware {
       this.line('[DEMO] Tambahan simulator: DEMO_REBOOT. Tombol tambah barang saat langkah 2 = beban acuan 500 g.');
     } else if ((cmd === 'R' || cmd === 'RFID') && !fromServer) {
       this.line('[RFID] Chip klon RC522 (VersionReg=0xB2); tes tulis-baca SPI OK; antena ON; gain 33 dB.');
-    } else if (cmd === 'X' && !fromServer) {
+    } else if (cmd === 'X') {
       if (this.cal) this.abortCal('dibatalkan dengan X', true);
       else this.line('[CAL] Tidak ada wizard kalibrasi yang berjalan.');
     } else if (cmd === 'DEMO_REBOOT' && !fromServer) {
       this.reboot();
-    } else if (this.cal && (isTare || isWizard || (isOldCal && !fromServer))) {
+    } else if (isOldCal && fromServer) {
+      this.line('[CMD] CAL <gram> hanya dari Serial lokal; dari jaringan pakai wizard C');
+    } else if (this.cal && (isTare || isWizard || isOldCal)) {
       this.line('[CAL] Wizard berjalan; ketik massa pada langkah 3 atau X untuk batal.');
     } else if (isTare) {
       this.tare();
-    } else if (isWizard && !fromServer) {
+    } else if (isWizard) {
       this.startCal();
-    } else if (isOldCal && !fromServer) {
+    } else if (isOldCal) {
       this.calibrateKnownMass(cmd.slice(4));
-    } else if (this.cal && !fromServer && this.cal.step === 3) {
+    } else if (this.cal && this.cal.step === 3) {
       this.calMass(cmd);
-    } else if (this.cal && !fromServer && Number.isFinite(Number(cmd))) {
+    } else if (this.cal && Number.isFinite(Number(cmd))) {
       this.line('[CAL] Massa baru diminta pada langkah 3; tunggu tik dan 2 tik dulu.');
+    } else if (fromServer) {
+      this.line(`[CMD] Perintah tidak dikenal atau hanya dari Serial lokal: ${cmd}`);
     } else {
       this.line('[CMD] Perintah tidak dikenal. Ketik H.');
     }
@@ -527,7 +537,7 @@ export class DemoFirmware {
 
   startCal() {
     if (this.pending || this.removalWait) {
-      this.line('\n*** [CAL DITOLAK] Tunggu sampel penuh, HX711 terbaca, dan scan selesai. ***');
+      this.line('[CAL DITOLAK] Wizard belum bisa dimulai: tunggu sampel penuh, HX711 terbaca, dan scan selesai.');
       return false;
     }
     this.cal = {
@@ -574,8 +584,8 @@ export class DemoFirmware {
   calMass(text) {
     const g = Number(text);
     if (!Number.isFinite(g) || g < CAL_MIN_MASS_G) {
-      this.line(`\n*** [CAL] Massa tidak valid: ${text}. Ketik massa beban acuan dalam gram ` +
-        `(minimal ${CAL_MIN_MASS_G} g), contoh: 500 ***`);
+      this.line(`[CAL] Massa tidak valid: ${text}. Ketik massa beban acuan dalam gram ` +
+        `(minimal ${CAL_MIN_MASS_G} g), contoh: 500`);
       return;
     }
     const c = this.cal;

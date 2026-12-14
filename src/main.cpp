@@ -936,8 +936,8 @@ void calEnterStep(CalStep step) {
 // Dipakai perintah C dan tombol tahan 2 detik. Ditolak: pola peringatan tanpa event.
 bool startCalWizard() {
   if (pending.active || removalWait.active || !hxOnline || hxSaturated || sampleCount != WINDOW_SIZE) {
-    Serial.println("\n*** [CAL DITOLAK] Tunggu sampel penuh, HX711 terbaca, "
-                   "dan scan selesai. ***");
+    // logLine: alasan penolakan juga terlihat di dashboard daring (wizard dapat dimulai dari topik cmd).
+    logLine("[CAL DITOLAK] Wizard belum bisa dimulai: tunggu sampel penuh, HX711 terbaca, dan scan selesai.");
     playPattern(PATTERN_WARNING);
     return false;
   }
@@ -978,8 +978,9 @@ void abortCalWizard(const char *reason, bool restore) {
 void handleCalMass(const char *text) {
   float massG = 0.0f;
   if (!parseNumber(text, massG) || massG < CAL_MIN_MASS_G) {
-    Serial.printf("\n*** [CAL] Massa tidak valid: %s. Ketik massa beban acuan dalam gram "
-                  "(minimal %.0f g), contoh: 500 ***\n", text, CAL_MIN_MASS_G);
+    // logLine: juga terlihat di dashboard daring lewat topik log.
+    logLine("[CAL] Massa tidak valid: %s. Ketik massa beban acuan dalam gram (minimal %.0f g), contoh: 500", text,
+            CAL_MIN_MASS_G);
     playPattern(PATTERN_WARNING);
     return;
   }
@@ -1053,7 +1054,9 @@ void serviceTareButton() {
 
 // command sudah dipangkas dan berhuruf besar (serviceSerial).
 void handleCommand(char *command, bool fromServer) {
-  if (netHandleCommand(command, fromServer)) return;  // WIFI, MQTT, NET (hanya dari Serial lokal).
+  // fromServer: topik MQTT cmd atau RX. Sejak 14 Des 2026 wizard C/X/massa dan WIFI/NET juga diterima
+  // (dashboard daring); H, R, CAL <gram>, dan MQTT tetap hanya dari Serial lokal.
+  if (netHandleCommand(command, fromServer)) return;
   const auto is = [command](const char *name) { return strcmp(command, name) == 0; };
   const bool isTare = is("T") || is("TARE");
   const bool isWizard = is("C");
@@ -1067,36 +1070,41 @@ void handleCommand(char *command, bool fromServer) {
     printHelp();
   } else if ((is("R") || is("RFID")) && !fromServer) {
     reinitRfid();  // Inisialisasi ulang dan cetak hasil validasi reader.
-  } else if (is("X") && !fromServer) {
+  } else if (is("X")) {
     if (calWizardActive()) abortCalWizard("dibatalkan dengan X", true);
-    else Serial.println("[CAL] Tidak ada wizard kalibrasi yang berjalan.");
-  } else if (calWizardActive() && (isTare || isWizard || (isOldCal && !fromServer))) {
-    Serial.println("[CAL] Wizard berjalan; ketik massa pada langkah 3 atau X untuk batal.");
+    else logLine("[CAL] Tidak ada wizard kalibrasi yang berjalan.");
+  } else if (isOldCal && fromServer) {
+    logLine("[CMD] CAL <gram> hanya dari Serial lokal; dari jaringan pakai wizard C");
+  } else if (calWizardActive() && (isTare || isWizard || isOldCal)) {
+    logLine("[CAL] Wizard berjalan; ketik massa pada langkah 3 atau X untuk batal.");
   } else if (isTare) {
     tryTare();
-  } else if (isWizard && !fromServer) {
+  } else if (isWizard) {
     startCalWizard();
-  } else if (isOldCal && !fromServer) {
+  } else if (isOldCal) {
     calibrateKnownMass(command + 4);
-  } else if (calWizardActive() && !fromServer && cal.step == CAL_MASS) {
+  } else if (calWizardActive() && cal.step == CAL_MASS) {
     handleCalMass(command);
   } else {
     float ignored = 0.0f;
-    if (calWizardActive() && !fromServer && parseNumber(command, ignored)) {
-      Serial.println("[CAL] Massa baru diminta pada langkah 3; tunggu tik dan 2 tik dulu.");
+    if (calWizardActive() && parseNumber(command, ignored)) {
+      logLine("[CAL] Massa baru diminta pada langkah 3; tunggu tik dan 2 tik dulu.");
+    } else if (fromServer) {
+      logLine("[CMD] Perintah tidak dikenal atau hanya dari Serial lokal: %s", command);
     } else {
       Serial.println("[CMD] Perintah tidak dikenal. Ketik H.");
     }
   }
 }
 
-// Boundary RX. Untuk sekarang sumbernya keyboard Serial Monitor.
-// Perintah dari topik MQTT cmd: aturan sama dengan RX (hanya T, S, PING dan aliasnya).
+// Perintah dari topik MQTT cmd. Aturannya sama dengan RX di Serial (lihat handleCommand).
 void onNetCommand(char *command) { handleCommand(command, true); }
 
+// RX <perintah> di Serial meniru perintah dari jaringan (topik cmd) untuk pengujian tanpa broker.
 void receiveFromServerPlaceholder(char *command) {
-  Serial.printf("[RX-SIMULASI] Perintah ESP utama: %s (input Serial Monitor).\n",
-                command);
+  char shown[256];
+  netRedactCommand(command, shown, sizeof(shown));
+  Serial.printf("[RX-SIMULASI] Perintah ESP utama: %s (input Serial Monitor).\n", shown);
   handleCommand(command, true);
 }
 

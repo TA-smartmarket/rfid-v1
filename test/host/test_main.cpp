@@ -593,10 +593,16 @@ int main(int argc, char **argv) {
       command("r");
       assert(rfid.initCalls == inits + 1);
       Serial.output.clear();
-      for (const char *remoteOnlyRejected : {"rx r", "rx h", "rx c", "rx x", "rx 174", "rx cal 174"}) {
-        command(remoteOnlyRejected);
-      }
+      for (const char *remoteOnlyRejected : {"rx r", "rx h", "rx cal 174"}) command(remoteOnlyRejected);
       assert(!event("CAL_STARTED") && !event("CALIBRATION_OK") && rfid.initCalls == inits + 1);
+      assert(printed("hanya dari Serial lokal"));
+      // Sejak 14 Des 2026 RX mengikuti aturan topik cmd: wizard dapat dimulai dan dibatalkan dari jaringan.
+      command("rx 174");
+      assert(printed("Perintah tidak dikenal") && !event("CALIBRATION_OK"));
+      command("rx c");
+      assert(event("CAL_STARTED"));
+      command("rx x");
+      assert(event("CAL_ABORTED") && cal.step == CAL_IDLE);
       Serial.output.clear();
       command("207");
       assert(printed("Perintah tidak dikenal"));
@@ -715,9 +721,7 @@ int main(int argc, char **argv) {
       for (const char *bad : {"abc", "0", "5", "-3", "nan", "174x"}) command(bad);
       assert(cal.step == CAL_MASS && !event("CALIBRATION_OK") && !event("CAL_ABORTED"));
       assert(printed("Massa tidak valid") && activePattern == &PATTERN_WARNING);
-      command("RX 174"); // Massa tidak diterima lewat RX.
-      assert(cal.step == CAL_MASS);
-      command("174");
+      command("RX 174"); // Sejak 14 Des 2026 massa juga diterima lewat RX (aturan topik cmd).
       assert(event("CALIBRATION_OK") && fabs(scaleFactor + 320) < 0.01);
       samples(200000);
       // Wizard melewati batas uint32 millis().
@@ -954,8 +958,14 @@ int main(int argc, char **argv) {
       assert(netWifiCount == 2 && printed("[WIFI] Dihapus \"Rumah\" (2/3)") && netPrefs.strings.count("s2") == 0);
       command("WIFI ADD ZZ");
       assert(printed("Ditolak: SSID/password harus hex"));
+      // RX mengikuti aturan topik cmd (14 Des 2026): WIFI boleh, MQTT tetap hanya Serial lokal, argumen disensor.
+      Serial.output.clear();
       command("RX WIFI LIST");
-      assert(printed("hanya diterima dari Serial lokal"));
+      assert(printed("[WIFI] Jaringan 1 hex="));
+      command("RX MQTT HOST " + hex("evil.example") + " 1883");
+      assert(printed("Perintah MQTT hanya diterima dari Serial lokal") && !printed("evil.example"));
+      assert(printed("[RX-SIMULASI] Perintah ESP utama: MQTT HOST (argumen disensor)"));
+      assert(!printed(hex("evil.example").c_str()));
       command("MQTT USER " + hex("market") + " " + hex("sandi-broker"));
       assert(printed("[MQTT] Akun disimpan: user \"market\"") && !printed("sandi-broker"));
       command("MQTT HOST " + hex("broker.local") + " 1883");
@@ -1037,16 +1047,90 @@ int main(int argc, char **argv) {
       mqttFire(MQTT_EVENT_DATA, 0, T_CMD, "t");
       net();
       assert(event("TARE_OK"));
-      mqttFire(MQTT_EVENT_DATA, 0, T_CMD, "WIFI LIST");
-      net();
-      assert(printed("hanya diterima dari Serial lokal"));
-      mqttFire(MQTT_EVENT_DATA, 0, T_CMD, "C");
-      net();
-      assert(!event("CAL_STARTED"));
+      // Sejak 14 Des 2026: NET, WIFI LIST/ADD/DEL, dan wizard C/X/massa juga diterima dari cmd.
+      const auto remote = [](const std::string &text) { mqttFire(MQTT_EVENT_DATA, 0, T_CMD, text); net(); };
+      const auto logHas = [](const std::string &text) {
+        for (const auto &p : pubsOn(T_LOG)) if (p.data.find(text) != std::string::npos) return true;
+        return false;
+      };
+      mqtt.pubs.clear();
+      remote("NET");
+      assert(logHas("[WIFI] Terhubung \"HP\"") && logHas("[MQTT] Status: terhubung"));
+      remote("wifi list");
+      assert(logHas("[WIFI] Jaringan 1 hex=" + hex("HP")));
+      // Jaringan yang sedang dipakai tidak boleh diubah atau dihapus dari jarak jauh.
+      remote("WIFI DEL " + hex("HP"));
+      assert(netWifiCount == 1 && logHas("[WIFI] Ditolak dari jaringan: \"HP\" sedang dipakai"));
+      remote("WIFI ADD " + hex("HP") + " " + hex("salah-total"));
+      assert(std::string(netWifi[0].pass) == "pw12345678");
+      remote("MQTT USER " + hex("penyusup") + " " + hex("sandi-penyusup"));
+      remote("MQTT HOST " + hex("evil.example") + " 1883");
+      assert(mqtt.user == "market" && logHas("Perintah MQTT hanya diterima dari Serial lokal"));
+      remote("CAL 207");
+      assert(logHas("CAL <gram> hanya dari Serial lokal") && !event("CALIBRATION_OK"));
+      remote("H");
+      assert(logHas("Perintah tidak dikenal atau hanya dari Serial lokal: H"));
+      // Wizard dari ponsel; umpan balik masuk topik log.
+      remote("C");
+      assert(logHas("[CAL DITOLAK] Wizard belum bisa dimulai") && !event("CAL_STARTED"));  // Sampel belum penuh.
+      samples(200000);
+      remote("C");
+      assert(event("CAL_STARTED") && cal.step == CAL_EMPTY);
+      remote("207");
+      assert(logHas("[CAL] Massa baru diminta pada langkah 3"));
+      samples(210000);
+      assert(event("CAL_ZERO_OK"));
+      samples(210000 - 500 * 300);
+      assert(event("CAL_LOAD_OK") && cal.step == CAL_MASS);
+      remote("5");
+      assert(logHas("[CAL] Massa tidak valid: 5") && cal.step == CAL_MASS);
+      remote("500");
+      assert(event("CALIBRATION_OK") && fabs(scaleFactor + 300) < 0.01);
+      remote("x");
+      assert(logHas("[CAL] Tidak ada wizard kalibrasi yang berjalan"));
+      samples(210000);  // Beban acuan diangkat; sampel penuh lagi.
+      remote("C");
+      assert(cal.step == CAL_EMPTY);
+      remote("X");
+      assert(event("CAL_ABORTED") && cal.step == CAL_IDLE);
+      // WIFI ADD jaringan lain: perintah 70+ karakter (dulu dibuang diam-diam di atas 39 byte), argumen disensor.
+      const std::string addLab = "WIFI ADD " + hex("Lab Kampus") + " " + hex("sandi-lab-2026");
+      assert(addLab.size() > 40);
+      remote(addLab);
+      assert(netWifiCount == 2 && std::string(netWifi[1].ssid) == "Lab Kampus");
+      assert(printed("[MQTT] Perintah dari topik cmd: WIFI ADD (argumen disensor)"));
+      assert(!printed(hex("sandi-lab-2026").c_str()) && !logHas(hex("sandi-lab-2026")) && !logHas(hex("sandi-penyusup")));
       Serial.output.clear();
       mqttFire(MQTT_EVENT_DATA, 0, "smartmarket/trolley/LAIN/cmd", "T");
       net();
       assert(!printed("Perintah dari topik cmd"));
+    } else if (scenario == "net_wifi_fallback") {
+      // 14 Des 2026: jaringan yang gagal menyambung dilewati sementara agar jaringan tersimpan lain dicoba.
+      command("WIFI ADD " + hex("HP") + " " + hex("pw12345678"));
+      command("WIFI ADD " + hex("Lab") + " " + hex("salah"));
+      WiFi.nets = {{"Lab", -40}, {"HP", -60}};
+      net();  // Pindai.
+      net();  // Pilih yang terkuat.
+      assert(WiFi.ssid == "Lab");
+      nowMs += NET_WIFI_CONNECT_TIMEOUT_MS;
+      net();
+      assert(printed("[WIFI] Gagal menyambung \"Lab\""));
+      nowMs += NET_WIFI_RETRY_MS;
+      net();
+      net();
+      assert(WiFi.ssid == "HP" && printed("[WIFI] Menyambung \"HP\""));
+      WiFi.st = WL_CONNECTED;
+      net();
+      assert(printed("[WIFI] Terhubung \"HP\""));
+      // Kandidat tunggal yang masih dalam masa lewati tetap dicoba.
+      WiFi.st = WL_DISCONNECTED;
+      net();
+      WiFi.nets = {{"Lab", -40}};
+      const int begins = WiFi.beginCalls;
+      nowMs += NET_WIFI_RETRY_MS;
+      net();
+      net();
+      assert(WiFi.ssid == "Lab" && WiFi.beginCalls == begins + 1);
     } else { assert(false); }
   }
   std::cout << Serial.output;

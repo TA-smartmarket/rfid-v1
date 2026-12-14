@@ -383,3 +383,38 @@ test('demo: beban tanpa tag tidak mengeluarkan barang lain; masuk lagi setelah k
   assert.deepEqual([added[1].uid, added[1].match], ['AA000001', 'scan_before']);
   assert.ok(p.lines.some((l) => l.includes('(dimasukkan lagi)')));
 });
+
+test('demo: perintah dari jaringan (RX = topik cmd) mengikuti firmware 14 Des 2026', () => {
+  const p = pipeline({ auto: false });
+  const hex = (t) => [...new TextEncoder().encode(t)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  p.run(3000);
+  p.fw.command(`WIFI ADD ${hex('HP')} ${hex('pw12345678')}`);
+  p.run(5000);
+  p.fw.command(`RX WIFI DEL ${hex('HP')}`);
+  assert.deepEqual(p.fw.wifiNets, ['HP']);
+  assert.ok(p.lines.some((l) => l.includes('[WIFI] Ditolak dari jaringan: "HP" sedang dipakai')));
+  p.fw.command(`RX WIFI ADD ${hex('Lab')} ${hex('sandi-lab')}`);
+  assert.deepEqual(p.fw.wifiNets, ['HP', 'Lab']);
+  assert.ok(p.lines.some((l) => l === '[RX-SIMULASI] Perintah ESP utama: WIFI ADD (argumen disensor) (input Serial Monitor).'));
+  assert.ok(!p.lines.some((l) => l.includes(hex('sandi-lab'))));
+  p.fw.command(`RX MQTT HOST ${hex('evil.example')} 1883`);
+  assert.ok(p.lines.some((l) => l.includes('[NET] Perintah MQTT hanya diterima dari Serial lokal')));
+  p.fw.command('RX CAL 207');
+  assert.ok(p.lines.some((l) => l.includes('CAL <gram> hanya dari Serial lokal')));
+  p.fw.command('RX H');
+  assert.ok(p.lines.some((l) => l.includes('Perintah tidak dikenal atau hanya dari Serial lokal: H')));
+  p.fw.command('rx c');
+  assert.equal(p.fw.cal.step, 1);
+  p.run(8000);
+  p.fw.scenarioAdd();
+  p.run(14000);
+  assert.equal(p.fw.cal.step, 3);
+  p.fw.command('rx 5');
+  assert.ok(p.lines.some((l) => l.startsWith('[CAL] Massa tidak valid: 5.')));
+  p.fw.command('rx 500');
+  assert.equal(p.fw.cal, null);
+  assert.deepEqual(wizardEvents(p).filter((e) => e !== 'TARE_OK'), CAL_ORDER);
+  p.fw.command('rx x');
+  assert.ok(p.lines.some((l) => l.includes('Tidak ada wizard')));
+  assert.deepEqual(p.invalid, []);
+});
