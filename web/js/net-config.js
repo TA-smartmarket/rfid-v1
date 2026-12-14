@@ -42,11 +42,12 @@ export function mqttHostCommand(host, port) {
 }
 
 // Versi aman untuk konsol, log disk, sesi, dan laporan bug: password tidak pernah ditulis.
+// Awalan RX (meniru topik cmd) ikut disensor.
 export function redactCommand(command) {
-  const m = /^(WIFI ADD|MQTT USER)\s+([0-9A-F]+)(?:\s+\S+)?\s*$/i.exec(String(command).trim());
+  const m = /^(RX\s+)?(WIFI ADD|MQTT USER)\s+([0-9A-F]+)(?:\s+\S+)?\s*$/i.exec(String(command).trim());
   if (!m) return command;
-  const name = fromHex(m[2]);
-  return `${m[1].toUpperCase()} "${name ?? m[2]}" ${MASK}`;
+  const name = fromHex(m[3]);
+  return `${m[1] ? 'RX ' : ''}${m[2].toUpperCase().replace(/\s+/, ' ')} "${name ?? m[3]}" ${MASK}`;
 }
 
 // Meniru netRedactCommand() firmware (14 Des 2026): argumen WIFI/MQTT diganti "(argumen disensor)".

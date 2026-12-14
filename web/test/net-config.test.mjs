@@ -34,6 +34,9 @@ test('net-config: password tidak pernah lolos dari redactCommand', () => {
   assert.equal(redactCommand(add), 'WIFI ADD "Kost Ris" ••••');
   assert.ok(!redactCommand(add).includes(toHex('rahasia123')));
   assert.equal(redactCommand(mqttUserCommand('market', 'sandi').command), 'MQTT USER "market" ••••');
+  // RX meniru topik cmd (14 Des 2026): awalan RX tidak boleh meloloskan password.
+  assert.equal(redactCommand(`RX ${add}`), 'RX WIFI ADD "Kost Ris" ••••');
+  assert.equal(redactCommand(`rx  ${add.toLowerCase()}`), 'RX WIFI ADD "Kost Ris" ••••');
   assert.equal(redactCommand('T'), 'T');
   assert.equal(redactCommand(`WIFI DEL ${toHex('HP')}`), `WIFI DEL ${toHex('HP')}`);
 });

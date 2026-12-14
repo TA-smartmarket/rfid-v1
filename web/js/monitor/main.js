@@ -9,6 +9,7 @@ import { SerialSource, serialSupported } from '../sources/serial.js';
 import { DemoSource, DEMO_PRODUCTS } from '../sources/demo.js';
 import { WebSocketSource } from '../sources/websocket.js';
 import { checkServerSession } from '../server-session.js';
+import { redactCommand } from '../net-config.js';
 import { describeMark, chipStates, formatSignedG } from './status-view.js';
 import { createSensorPanel } from './sensor-panel.js';
 import { icon } from './icons.js';
@@ -279,8 +280,10 @@ async function sendCommand(raw) {
   const w = panel.state.weightG;
   if (['T', 'TARE', 'RX T', 'RX TARE'].includes(text) && w !== null && Math.abs(w) >= CHANGE_THRESHOLD_G
     && !confirm(`Berat terbaca ${w.toFixed(1)} g. TARE hanya boleh saat platform kosong. Lanjutkan?`)) return;
-  consoleView.add(formatConsoleLine(text, null, Date.now(), { echo: true }));
-  diskLog.client.record('>', text);
+  // Perintah WIFI ADD / MQTT USER tidak pernah ditampilkan atau dicatat utuh (password), sama dengan index.html.
+  const safe = redactCommand(text);
+  consoleView.add(formatConsoleLine(safe, null, Date.now(), { echo: true }));
+  diskLog.client.record('>', safe);
   try {
     await source.send(text);
   } catch (err) {
