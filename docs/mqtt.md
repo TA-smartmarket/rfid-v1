@@ -1,11 +1,13 @@
 # Kontrak MQTT node sensor troli
 
-Untuk anggota tim yang membaca data sensor (aplikasi, kasir, Node-RED). Spec: [`superpowers/specs/2026-12-12-mqtt-wifi-design.md`](superpowers/specs/2026-12-12-mqtt-wifi-design.md). Status: firmware dan alat bantu lulus tes host dan unit test; **belum diuji dengan broker asli** (lihat [`status-dan-uji.md`](status-dan-uji.md)).
+Untuk anggota tim yang membaca data sensor (aplikasi, kasir, Node-RED). Spec: [`superpowers/specs/2026-12-12-mqtt-wifi-design.md`](superpowers/specs/2026-12-12-mqtt-wifi-design.md). Status: ESP32 fisik sudah tersambung ke broker asli (sesi `ens5`, 12 Des 2026) dan Node-RED tim menerima log serta status lewat MQTT (14 Des 2026); rincian di [`status-dan-uji.md`](status-dan-uji.md).
 
 ## Broker
 
 - Alamat: `mqtts://103-155-224-184.sslip.io:8883` (TLS). Sertifikat diverifikasi dengan bundel CA bawaan ESP32.
 - Akun: diberikan pemegang server; **tidak pernah ditulis di repo**. ESP32 menerimanya dari dashboard (disimpan di NVS).
+- Nama host broker adalah domain utama, bukan `nodered.`: sertifikat port 8883 hanya berlaku untuk `103-155-224-184.sslip.io`.
+- Contoh penerima: dashboard Node-RED `https://nodered.103-155-224-184.sslip.io/dashboard/sensor` (flow `web/nodered/`).
 - Jaringan kampus menutup port 8883 dan menyadap TLS (penerbit sertifikat palsu `ns4.edge.telkomuniversity.ac.id`). Uji dari hotspot atau jaringan lain.
 
 ## Topik

@@ -33,7 +33,7 @@ node bridge.mjs --port COMx               # http://localhost:8787/?ws=auto
 node bridge.mjs --demo                    # simulator, tanpa hardware
 node bridge.mjs --port COMx --lan         # dapat dibuka dari perangkat lain; perintah mati kecuali --allow-commands
 MQTT_USER=... MQTT_PASS=... node bridge.mjs --mqtt   # dashboard dari broker MQTT, tanpa kabel
-node bridge.mjs --port COMx --nodered https://103-155-224-184.sslip.io
+node bridge.mjs --port COMx --nodered https://nodered.103-155-224-184.sslip.io
 ```
 
 Perintah firmware di Serial Monitor (huruf besar/kecil sama): `H` bantuan, `S` status, `T` TARE, `C` wizard kalibrasi, `X` batal wizard, `R` cek RC522, angka massa (gram) di langkah 3 wizard, serta `RX PING`, `RX S`, dan `RX T`. Jaringan: `NET` (status), sedangkan `WIFI ...`/`MQTT ...` dikirim form Pengaturan dashboard dengan argumen hex. Nama panjang (`HELP`, `STATUS`, `TARE`, `RFID`, `CAL <gram>`) tetap diterima. Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard. Rinciannya ada di `docs/panduan-hardware.md` bagian 4–5.

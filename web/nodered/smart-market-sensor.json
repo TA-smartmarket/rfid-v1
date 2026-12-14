@@ -43,7 +43,7 @@
     "type": "function",
     "z": "fcd28197e7aa449c",
     "name": "MQTT ke item",
-    "func": "// Pesan MQTT smartmarket/trolley/<device>/{event,log,status} -> body yang sama dengan bridge.\nconst kind = String(msg.topic).split('/')[3];\nconst text = String(msg.payload);\nconst ts = Date.now();\nlet item = null;\nif (kind === 'event') {\n    try { item = { kind: 'payload', ts, data: JSON.parse(text) }; } catch (e) { return null; }\n} else if (kind === 'log') {\n    const m = /^\\[SENSOR\\] raw=(-?\\d+).*?berat=(-?\\d+\\.\\d+) kg, noise_pp=(-?\\d+\\.\\d+) kg, stabil=(ya|tidak), scan_pending=(ya|tidak)/.exec(text);\n    if (!m) return null;\n    item = { kind: 'sensor', ts, sensor: { raw: Number(m[1]), weightG: Number(m[2]) * 1000, noiseG: Number(m[3]) * 1000, stable: m[4] === 'ya', scanPending: m[5] === 'ya' } };\n} else if (kind === 'status') {\n    try { item = { kind: 'status', ts, state: JSON.parse(text).state }; } catch (e) { return null; }\n}\nreturn item ? { payload: { source: 'mqtt', items: [item] } } : null;",
+    "func": "// Pesan MQTT smartmarket/trolley/<device>/{event,log,status} -> body yang sama dengan bridge.\nconst kind = String(msg.topic).split('/')[3];\nconst text = String(msg.payload);\nconst ts = Date.now();\nlet item = null;\nif (kind === 'event') {\n    try { item = { kind: 'payload', ts, data: JSON.parse(text) }; } catch (e) { return null; }\n} else if (kind === 'log') {\n    // Aturan sama dengan parseSensorLine() di web/js/protocol.js: sebelum TARE firmware menulis\n    // \"berat=belum valid\" tanpa noise_pp, dan sebelum sampel penuh \"menunggu sampel\" tanpa raw.\n    if (!/^\\[SENSOR\\]/.test(text)) return null;\n    const grams = (re) => { const m = re.exec(text); return m ? Math.round(Number(m[1]) * 1000 * 10) / 10 : null; };\n    const raw = /raw=(-?\\d+)/.exec(text);\n    item = { kind: 'sensor', ts, sensor: {\n        raw: raw ? Number(raw[1]) : null,\n        weightG: grams(/berat=(-?\\d+(?:\\.\\d+)?) kg/),\n        noiseG: grams(/noise_pp=(-?\\d+(?:\\.\\d+)?) kg/),\n        stable: /stabil=ya/.test(text),\n        scanPending: /scan_pending=ya/.test(text),\n    } };\n} else if (kind === 'status') {\n    try { item = { kind: 'status', ts, state: JSON.parse(text).state }; } catch (e) { return null; }\n}\nreturn item ? { payload: { source: 'mqtt', items: [item] } } : null;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -63,7 +63,7 @@
     "type": "tab",
     "label": "Smart Market · Sensor",
     "disabled": false,
-    "info": "Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.\n\nJalankan di laptop yang tercolok ESP32:\n    cd web/tools/bridge\n    node bridge.mjs --port COM5 --nodered https://103-155-224-184.sslip.io\n\nDashboard: /dashboard/sensor\nEndpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).\nState disimpan di context flow (memori), hilang bila Node-RED restart.",
+    "info": "Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.\n\nJalankan di laptop yang tercolok ESP32:\n    cd web/tools/bridge\n    node bridge.mjs --port COM5 --nodered https://nodered.103-155-224-184.sslip.io\n\nDashboard: /dashboard/sensor\nEndpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).\nState disimpan di context flow (memori), hilang bila Node-RED restart.",
     "env": []
   },
   {
@@ -71,7 +71,7 @@
     "type": "comment",
     "z": "fcd28197e7aa449c",
     "name": "Data dari bridge.mjs --nodered (lihat info tab)",
-    "info": "Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.\n\nJalankan di laptop yang tercolok ESP32:\n    cd web/tools/bridge\n    node bridge.mjs --port COM5 --nodered https://103-155-224-184.sslip.io\n\nDashboard: /dashboard/sensor\nEndpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).\nState disimpan di context flow (memori), hilang bila Node-RED restart.",
+    "info": "Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.\n\nJalankan di laptop yang tercolok ESP32:\n    cd web/tools/bridge\n    node bridge.mjs --port COM5 --nodered https://nodered.103-155-224-184.sslip.io\n\nDashboard: /dashboard/sensor\nEndpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).\nState disimpan di context flow (memori), hilang bila Node-RED restart.",
     "x": 230,
     "y": 20,
     "wires": []

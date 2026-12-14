@@ -125,9 +125,18 @@ let item = null;
 if (kind === 'event') {
     try { item = { kind: 'payload', ts, data: JSON.parse(text) }; } catch (e) { return null; }
 } else if (kind === 'log') {
-    const m = /^\[SENSOR\] raw=(-?\d+).*?berat=(-?\d+\.\d+) kg, noise_pp=(-?\d+\.\d+) kg, stabil=(ya|tidak), scan_pending=(ya|tidak)/.exec(text);
-    if (!m) return null;
-    item = { kind: 'sensor', ts, sensor: { raw: Number(m[1]), weightG: Number(m[2]) * 1000, noiseG: Number(m[3]) * 1000, stable: m[4] === 'ya', scanPending: m[5] === 'ya' } };
+    // Aturan sama dengan parseSensorLine() di web/js/protocol.js: sebelum TARE firmware menulis
+    // "berat=belum valid" tanpa noise_pp, dan sebelum sampel penuh "menunggu sampel" tanpa raw.
+    if (!/^\[SENSOR\]/.test(text)) return null;
+    const grams = (re) => { const m = re.exec(text); return m ? Math.round(Number(m[1]) * 1000 * 10) / 10 : null; };
+    const raw = /raw=(-?\d+)/.exec(text);
+    item = { kind: 'sensor', ts, sensor: {
+        raw: raw ? Number(raw[1]) : null,
+        weightG: grams(/berat=(-?\d+(?:\.\d+)?) kg/),
+        noiseG: grams(/noise_pp=(-?\d+(?:\.\d+)?) kg/),
+        stable: /stabil=ya/.test(text),
+        scanPending: /scan_pending=ya/.test(text),
+    } };
 } else if (kind === 'status') {
     try { item = { kind: 'status', ts, state: JSON.parse(text).state }; } catch (e) { return null; }
 }
@@ -153,7 +162,7 @@ const INFO = `Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.
 
 Jalankan di laptop yang tercolok ESP32:
     cd web/tools/bridge
-    node bridge.mjs --port COM5 --nodered ${'https://103-155-224-184.sslip.io'}
+    node bridge.mjs --port COM5 --nodered ${'https://nodered.103-155-224-184.sslip.io'}
 
 Dashboard: /dashboard/sensor
 Endpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).

@@ -72,14 +72,14 @@ jaringan mana pun, tidak harus satu Wi-Fi dengan laptop yang memegang ESP32.
 
 ```bash
 cd web/tools/bridge
-node bridge.mjs --port COM5 --nodered https://103-155-224-184.sslip.io
-node bridge.mjs --demo --nodered https://103-155-224-184.sslip.io    # tanpa hardware
+node bridge.mjs --port COM5 --nodered https://nodered.103-155-224-184.sslip.io
+node bridge.mjs --demo --nodered https://nodered.103-155-224-184.sslip.io    # tanpa hardware
 ```
 
 | Alamat | Isi |
 | --- | --- |
-| `https://103-155-224-184.sslip.io/dashboard/sensor` | Dashboard (FlowFuse Dashboard 2.0): berat live, status sensor, isi troli (UID, berat, jam masuk), grafik berat 5 menit, log 50 event terakhir. Tanpa login |
-| `https://103-155-224-184.sslip.io/` | Editor flow, login dengan akun Node-RED tim. Flow ada di tab `Smart Market · Sensor` |
+| `https://nodered.103-155-224-184.sslip.io/dashboard/sensor` | Dashboard (FlowFuse Dashboard 2.0): berat live, status sensor, isi troli (UID, berat, jam masuk), grafik berat 5 menit, log 50 event terakhir. Tanpa login |
+| `https://nodered.103-155-224-184.sslip.io/` | Editor flow, login dengan akun Node-RED tim. Flow ada di tab `Smart Market · Sensor` |
 
 ### MQTT (sejak 12 Desember 2026)
 
@@ -90,10 +90,12 @@ Firmware mem-publish langsung ke broker tim lewat Wi-Fi; kontraknya di [`docs/mq
 - **Node-RED:** flow kini juga berlangganan `smartmarket/trolley/+/+` lewat node MQTT In (broker TLS 8883). Deploy dengan `NR_MQTT_USER`/`NR_MQTT_PASS` agar akun broker tidak masuk file flow. Endpoint HTTP lama tetap ada sebagai cadangan; duplikat dibuang.
 - Jaringan kampus menutup port 8883; uji dari hotspot.
 
-Node-RED tim pindah ke alamat di atas pada 12 Desember 2026 (sebelumnya
-`nodered.103-155-224-184.sslip.io`). Apakah flow sudah terpasang di alamat baru belum diketahui.
-Pada hari itu sertifikat HTTPS kedua alamat gagal diverifikasi dari laptop pemilik (curl dan
-Node), sehingga bridge `--nodered` dan `deploy.mjs` dapat gagal tersambung sampai penyebabnya jelas.
+Alamat Node-RED tetap di subdomain `nodered.` (ditegaskan pemilik 14 Desember 2026). Domain
+utama `103-155-224-184.sslip.io` dipakai aplikasi belanja tim di port 443, sedangkan broker
+MQTT tetap memakai domain utama karena sertifikat port 8883 hanya berlaku untuk nama itu.
+Flow ini terpasang di alamat `nodered.` sejak 14 Desember 2026, dengan node MQTT In tersambung ke
+broker. Bila sertifikat HTTPS gagal diverifikasi dari laptop, periksa jaringan: jaringan kampus
+menyadap TLS.
 
 - Bridge mengirim batch tiap 0,5 detik ke `POST /smart-market/sensor`. Isinya payload JSON,
   log `[SENSOR]`, dan banner boot. Katalog produk tidak dikirim. Log untuk
@@ -117,7 +119,7 @@ Node), sehingga bridge `--nodered` dan `deploy.mjs` dapat gagal tersambung sampa
   untuk prototipe; tambahkan token sebelum dipakai di luar pengujian.
 
 Mengubah flow: edit `web/nodered/build-flow.mjs`, jalankan `node build-flow.mjs`, lalu
-`NR_URL=https://103-155-224-184.sslip.io NR_USER=... NR_PASS=... node deploy.mjs`
+`NR_URL=https://nodered.103-155-224-184.sslip.io NR_USER=... NR_PASS=... NR_MQTT_USER=... NR_MQTT_PASS=... node deploy.mjs`
 dari folder `web/nodered/`. Deploy hanya mengganti node milik tab ini dan ditolak bila sudah
 ada `ui-base` Dashboard 2.0 lain. Cara lain: menu **Import** di editor Node-RED dengan file
 `web/nodered/smart-market-sensor.json` (palette `@flowfuse/node-red-dashboard` harus terpasang).

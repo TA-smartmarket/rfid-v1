@@ -5,7 +5,7 @@ import {
   createNoderedForwarder, noderedUrl, toNoderedItem, NODERED_PATH,
 } from '../tools/bridge/nodered.mjs';
 import { DemoFirmware, DEMO_PRODUCTS } from '../js/sources/demo.js';
-import { LineSplitter } from '../js/protocol.js';
+import { LineSplitter, parseSensorLine } from '../js/protocol.js';
 
 const PAYLOAD = '{"device_id":"TROLLEY_SENSOR_01","seq":2,"uptime_ms":15000,"event":"ITEM_ADDED","uid":"04AB12CD","weight_g":250.0,"delta_g":250.0,"stable":true,"calibrated":true,"tared":true,"hx711_online":true,"simulated":true,"delivered":false,"transport":"serial_placeholder"}';
 const SENSOR = '[SENSOR] raw=227589, sampel=10/10, berat=0.174 kg, noise_pp=0.002 kg, stabil=ya, scan_pending=tidak';
@@ -352,4 +352,23 @@ test('flow MQTT: event, log [SENSOR], status diubah ke item; duplikat boot_id+se
   const broker = flowNodes.find((n) => n.type === 'mqtt-broker');
   assert.ok(broker && broker.usetls && broker.port === '8883' && !('credentials' in broker));
   assert.equal(flowNodes.find((n) => n.type === 'mqtt in').topic, 'smartmarket/trolley/+/+');
+});
+
+test('flow MQTT: log [SENSOR] sebelum TARE tetap diterima (berat null, raw ada)', () => {
+  // Ditemukan 14 Des 2026: regex lama mewajibkan "berat=X kg, noise_pp=", sehingga log sebelum
+  // TARE dibuang dan chip data menampilkan TIDAK ADA DATA walau ESP32 publish tiap detik.
+  const adapt = nodeRedFunction('MQTT ke item', {});
+  const topic = 'smartmarket/trolley/TROLLEY_SENSOR_01/log';
+  const line = '[SENSOR] raw=54632, sampel=10/10, berat=belum valid, stabil=tidak, scan_pending=tidak';
+  const m = adapt({ topic, payload: line });
+  assert.ok(m, 'baris belum valid tidak boleh dibuang');
+  assert.deepEqual(m.payload.items[0].sensor, parseSensorLine(line));
+  const w = adapt({ topic, payload: '[SENSOR] menunggu sampel, berat=belum valid, stabil=tidak, scan_pending=tidak' });
+  assert.equal(w.payload.items[0].sensor.raw, null);
+  const v = adapt({ topic, payload: '[SENSOR] raw=-60000, sampel=10/10, berat=-0.004 kg, noise_pp=0.001 kg, stabil=ya, scan_pending=ya' });
+  assert.deepEqual(v.payload.items[0].sensor, { raw: -60000, weightG: -4, noiseG: 1, stable: true, scanPending: true });
+  const context = {};
+  const out = outputsByLabel('Olah data sensor', nodeRedFunction('Olah data sensor', context)(m));
+  assert.equal(out.berat.payload, 'belum valid');
+  assert.ok(Number.isFinite(context.lastSeen), 'lastSeen diperbarui sehingga watchdog tidak menandai kosong');
 });
