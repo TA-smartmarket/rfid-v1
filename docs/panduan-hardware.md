@@ -11,7 +11,7 @@ Nomor pin bersumber dari konstanta di awal `src/main.cpp`. Jika tabel di dokumen
 - Sensor berat: **satu load cell batang dengan empat kabel, full bridge**, melalui HX711. Load cell tiga kabel/half bridge memerlukan rangkaian bridge yang berbeda.
 - Unit perhitungan, `CAL`, dan payload JSON: **gram**; tampilan berat untuk pengguna: **kilogram**. Kapasitas load cell mengikuti model yang benar-benar dipasang.
 
-RC522 membaca **UID**, bukan EPC tag UHF. UID diperlakukan sebagai identitas tag; nama dan harga barang nanti dapat dipetakan di ESP utama. Setiap barang fisik sebaiknya mempunyai identitas tag sendiri bila ingin dilacak per item.
+RC522 membaca **UID**, bukan EPC tag UHF. UID diperlakukan sebagai identitas tag; nama dan harga barang dipetakan oleh aplikasi atau master produk milik anggota tim lain. Setiap barang fisik sebaiknya mempunyai identitas tag sendiri bila ingin dilacak per item.
 
 ## 2. Wiring
 
@@ -84,7 +84,7 @@ Jenis buzzer (aktif atau pasif), tegangan, dan arusnya belum dikonfirmasi. Janga
 | Alarm | `WEIGHT_CHANGED_UNPAIRED` | 3 bip panjang 400/200 | 3 |
 | Sensor error | `HX711_TIMEOUT`, `HX711_SATURATION`, `RFID_OFFLINE` | 1 bip 1000 | 4 |
 
-Pola baru hanya menggantikan pola yang sedang berjalan jika prioritasnya sama atau lebih tinggi. Event lain (`RFID_SCAN`, `TARE_OK`, `TELEMETRY`, `STATUS`, `PONG`) tidak berbunyi. Pemetaan event ada di tabel `EVENT_INDICATORS` dan dipicu dari `sendToServerPlaceholder()`. Pertahankan pemanggilan `playEventIndicator()` saat transport asli menggantikan isi fungsi tersebut.
+Pola baru hanya menggantikan pola yang sedang berjalan jika prioritasnya sama atau lebih tinggi. Event lain (`RFID_SCAN`, `TARE_OK`, `TELEMETRY`, `STATUS`, `PONG`) tidak berbunyi. Pemetaan event ada di tabel `EVENT_INDICATORS` dan dipicu dari baris pertama `sendToServer()`. Pertahankan pemanggilan `playEventIndicator()` saat transport asli menggantikan isi fungsi tersebut.
 
 **Status LED tanpa pola.** Buzzer diam.
 
@@ -114,7 +114,7 @@ Pembacaan tombol di-debounce 30 ms (`BUTTON_DEBOUNCE_MS`); tekanan yang lebih si
 
 ## 3. Upload firmware
 
-Satu-satunya sumber firmware adalah `src/main.cpp`. Dokumen ini sengaja tidak memuat salinan kode.
+Sumber firmware adalah `src/main.cpp`, `src/net.cpp`, dan `src/net.h`. Dokumen ini sengaja tidak memuat salinan kode.
 
 ### 3.1 VS Code + PlatformIO
 
@@ -130,11 +130,11 @@ pio device monitor          # Serial Monitor 115200 baud
 
 1. Pasang board package **esp32 by Espressif Systems**, lalu pilih board ESP32 yang sesuai.
 2. Melalui Library Manager, pasang **MFRC522** dari proyek miguelbalboa dan **HX711** oleh Bogdan Necula/bogde.
-3. `SPI`, `Arduino`, dan `Preferences` tersedia bersama core ESP32.
-4. Buat sketch baru, salin seluruh isi `src/main.cpp` ke file `.ino`, pilih port, lalu upload.
+3. `SPI`, `Arduino`, `Preferences`, `WiFi`, dan esp-mqtt (`mqtt_client.h`) tersedia bersama core ESP32. Kode ditulis untuk core 2.0.17 (`ledcSetup()`, struct konfigurasi esp-mqtt); kompatibilitas dengan core 3.x belum diketahui.
+4. Buat sketch baru. Salin isi `src/main.cpp` ke file `.ino` sketch, lalu salin `src/net.cpp` dan `src/net.h` ke folder sketch yang sama. Pilih port, lalu upload. Sejak 12 Des 2026 menyalin `main.cpp` saja tidak dapat dikompilasi. Jalur Arduino IDE ini belum diuji per 14 Des 2026; PlatformIO (bagian 3.1) adalah jalur yang dipakai.
 5. Buka Serial Monitor pada **115200 baud** dengan line ending **Newline** atau **Both NL & CR**.
 
-Gunakan library HX711 **bogde** agar API sesuai kode. Pada library ini argumen ketiga `begin()` adalah gain, sehingga `begin(DT, SCK, true)` membuat pembacaan membeku; gunakan `begin(DT, SCK)`. Ketik perintah dengan huruf besar dan tekan Enter.
+Gunakan library HX711 **bogde** agar API sesuai kode. Pada library ini argumen ketiga `begin()` adalah gain, sehingga `begin(DT, SCK, true)` membuat pembacaan membeku; gunakan `begin(DT, SCK)`. Perintah boleh huruf besar atau kecil; tekan Enter.
 
 ## 4. Kalibrasi pertama kali
 
@@ -190,17 +190,18 @@ Huruf besar dan kecil diperlakukan sama (`t` = `T`, `rx t` = `RX T`). Nama panja
 | `H` | `HELP` | Menampilkan bantuan | Tidak |
 | `S` | `STATUS`, `GET_STATUS` | Mencetak satu payload `STATUS` dan isi daftar barang firmware, misalnya `[KERANJANG] 2 barang: 64F140CE 85.4 g, D4B83ECE 135.0 g` | Ya (`RX S`) |
 | `T` | `TARE` | Menetapkan nol platform kosong dari jendela raw terbaru | Ya (`RX T`) |
-| `C` | — | Memulai wizard kalibrasi (bagian 4.1) | Tidak |
-| `X` | — | Membatalkan wizard kalibrasi | Tidak |
-| angka, mis. `207` | — | Massa beban acuan dalam gram; hanya pada langkah 3 wizard | Tidak |
+| `C` | — | Memulai wizard kalibrasi (bagian 4.1) | Ya (`RX C`, sejak 14 Des 2026) |
+| `X` | — | Membatalkan wizard kalibrasi | Ya (sejak 14 Des 2026) |
+| angka, mis. `207` | — | Massa beban acuan dalam gram; hanya pada langkah 3 wizard | Ya (sejak 14 Des 2026) |
 | `R` | `RFID` | Menginisialisasi ulang RC522 dan mencetak hasil validasi: chip, tes tulis-baca SPI, antena, gain | Tidak |
 | `CAL <gram>` | — | Kalibrasi cara lama setelah `T` (bagian 4.2) | Tidak |
 | `PING` | — | Mencetak payload `PONG` | Ya (`RX PING`) |
-| `NET` | — | Status Wi-Fi (SSID, IP, RSSI) dan MQTT (host, user, antrean) | Tidak |
-| `WIFI ADD/DEL/LIST`, `MQTT USER/HOST` | — | Simpan/hapus/daftar jaringan Wi-Fi (maksimal 3) dan akun/host broker di NVS. Argumen hex; dikirim form Pengaturan dashboard, bukan diketik manual. Password tidak pernah dicetak | Tidak |
+| `NET` | — | Status Wi-Fi (SSID, IP, RSSI) dan MQTT (host, user, antrean) | Ya (sejak 14 Des 2026) |
+| `WIFI ADD/DEL/LIST` | — | Simpan/hapus/daftar jaringan Wi-Fi (maksimal 3) di NVS. Argumen hex; dikirim form Pengaturan dashboard, bukan diketik manual | Ya, kecuali `ADD`/`DEL` untuk jaringan yang sedang dipakai (sejak 14 Des 2026) |
+| `MQTT USER/HOST` | — | Simpan akun/host broker di NVS (argumen hex, port desimal) | Tidak |
 | Tombol GPIO25 | — | Klik pendek = TARE; tahan 2 detik = wizard kalibrasi (bagian 2.5) | — |
 
-`RX` adalah awalan simulasi perintah dari ESP utama, bukan data yang benar-benar diterima lewat radio. Perintah yang terlalu panjang dibuang sebagai satu baris; parser tidak mengeksekusi potongan akhirnya. `T`, `C`, dan `CAL` ditolak selama masih ada scan menunggu perubahan berat atau firmware menunggu scan barang keluar (`WAIT_TAG`, setelah `REMOVAL_SCAN_NEEDED`). Selama wizard berjalan, hanya `H`, `S`, `R`, `X`, `PING`, dan angka massa (langkah 3) yang dilayani.
+`RX` adalah awalan yang meniru perintah dari topik MQTT `cmd`, untuk uji tanpa broker; aturannya sama dengan topik `cmd` ([`firmware.md`](firmware.md) bagian 6.1). Gema `[RX-SIMULASI]` dan `[MQTT] Perintah dari topik cmd` menyensor argumen `WIFI`/`MQTT`. Perintah yang terlalu panjang dibuang sebagai satu baris; parser tidak mengeksekusi potongan akhirnya. `T`, `C`, dan `CAL` ditolak selama masih ada scan menunggu perubahan berat atau firmware menunggu scan barang keluar (`WAIT_TAG`, setelah `REMOVAL_SCAN_NEEDED`). Selama wizard berjalan, hanya `H`, `S`, `R`, `X`, `PING`, dan angka massa (langkah 3) yang dilayani.
 
 ## Referensi teknis
 

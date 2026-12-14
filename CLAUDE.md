@@ -2,9 +2,10 @@
 
 Repo ini berisi firmware dan alat uji untuk satu ESP32 DOIT DEVKIT V1. ESP32 membaca UID tag 13,56 MHz lewat modul kompatibel RC522 dan membaca berat lewat HX711 dengan satu load cell batang. Aturan intinya: satu scan UID dipasangkan dengan satu perubahan berat stabil minimal 20 g dalam 10 detik, dan urutannya mengikuti arah barang karena reader ada di luar troli. Barang masuk discan lalu diletakkan (`ITEM_ADDED`). Barang keluar cukup diangkat: penurunan berat dicocokkan dengan daftar barang di RAM firmware (toleransi max(10 g, 4%), `ITEM_REMOVED` dengan `match: "weight"`; barang tersisa disapu saat platform kosong dengan `match: "empty"`); bila cocok dengan beberapa barang, firmware mengirim `REMOVAL_SCAN_NEEDED` dan menunggu scan barang yang diangkat (`WAIT_TAG`, 10 detik). Setiap kasus gagal punya event sendiri, misalnya `TAG_TIMEOUT`, `RFID_BUSY`, dan `WEIGHT_CHANGED_UNPAIRED`. Rinciannya di `docs/firmware.md` bagian 3.2.
 
-- **Transport: Wi-Fi + MQTT** (keputusan tim 12 Des 2026, menggantikan UART ke ESP32-S3). `sendToServer()` mencetak JSON ke Serial lalu mem-publish ke broker tim `mqtts://103-155-224-184.sslip.io:8883` lewat `src/net.cpp` (esp-mqtt). Topik `smartmarket/trolley/<device_id>/event|log|status|cmd`; kontrak untuk tim di `docs/mqtt.md`. Payload: `boot_id`, `simulated: false`, `transport: "mqtt"`, tanpa `delivered`. Publish lewat task `net_tx` (bukan `esp_mqtt_client_enqueue`). Tersambung ke broker asli lewat hotspot (sesi `ens5`); versi task publish belum diuji di alat.
+- **Transport: Wi-Fi + MQTT** (keputusan tim 12 Des 2026, menggantikan UART ke ESP32-S3). `sendToServer()` mencetak JSON ke Serial lalu mem-publish ke broker tim `mqtts://103-155-224-184.sslip.io:8883` lewat `src/net.cpp` (esp-mqtt). Topik `smartmarket/trolley/<device_id>/event|log|status|cmd`; kontrak untuk tim di `docs/mqtt.md`. Payload: `boot_id`, `simulated: false`, `transport: "mqtt"`, tanpa `delivered`. Publish lewat task `net_tx` (bukan `esp_mqtt_client_enqueue`). Topik `cmd` dan `RX` sejak 14 Des 2026 menerima `T`, `S`, `PING`, wizard `C`/`X`/massa, `NET`, `WIFI LIST/ADD/DEL` (bukan untuk jaringan aktif); `MQTT HOST/USER`, `CAL <gram>`, `H`, `R` hanya Serial lokal (`docs/firmware.md` bagian 6.1). Status uji hanya di `docs/status-dan-uji.md`; keputusan bertanggal di `docs/keputusan.md`.
 - **Kredensial Wi-Fi dan broker tidak pernah masuk repo.** Diisi dari Pengaturan dashboard (perintah `WIFI`/`MQTT`, argumen hex) dan disimpan di NVS `trolley_net`; bridge memakai `MQTT_USER`/`MQTT_PASS` atau `web/tools/bridge/mqtt.local.json` (diabaikan git).
-- **Jalur uji:** Serial USB → dashboard (Web Serial) atau `bridge.mjs` → dashboard dan Node-RED. `bridge.mjs --mqtt` membaca broker untuk dashboard tanpa kabel.
+- **Jalur uji:** Serial USB → dashboard (Web Serial) atau `bridge.mjs` → dashboard dan Node-RED. `bridge.mjs --mqtt` membaca broker untuk dashboard tanpa kabel. Node-RED tim: `https://nodered.103-155-224-184.sslip.io/dashboard/rfid` (MQTT In). Broker tetap di domain utama (sertifikat 8883).
+- **Dashboard daring (14 Des 2026):** `bridge.mjs --mqtt --server` di server tim di belakang Caddy (`rfid.103-155-224-184.sslip.io`, belum di-deploy per 14 Des) dengan halaman login (`web/tools/bridge/auth.mjs`, akun dari `akun.mjs` ke `auth.local.json`, diabaikan git). Spec `docs/superpowers/specs/2026-12-14-dashboard-rfid-daring-design.md`.
 - **Lingkup node ini:** membaca tag dan berat, TARE dan kalibrasi, pemasangan UID dengan perubahan berat, serta event kegagalan. UI belanja, positioning, navigasi, pembayaran, dan master produk dikerjakan anggota tim lain.
 
 ## Repo dan privasi
@@ -33,10 +34,12 @@ node bridge.mjs --port COMx               # http://localhost:8787/?ws=auto
 node bridge.mjs --demo                    # simulator, tanpa hardware
 node bridge.mjs --port COMx --lan         # dapat dibuka dari perangkat lain; perintah mati kecuali --allow-commands
 MQTT_USER=... MQTT_PASS=... node bridge.mjs --mqtt   # dashboard dari broker MQTT, tanpa kabel
+node akun.mjs <user>                      # akun login dashboard daring (auth.local.json)
+node bridge.mjs --mqtt --server           # dashboard daring dengan login, hanya 127.0.0.1 (di belakang Caddy)
 node bridge.mjs --port COMx --nodered https://nodered.103-155-224-184.sslip.io
 ```
 
-Perintah firmware di Serial Monitor (huruf besar/kecil sama): `H` bantuan, `S` status, `T` TARE, `C` wizard kalibrasi, `X` batal wizard, `R` cek RC522, angka massa (gram) di langkah 3 wizard, serta `RX PING`, `RX S`, dan `RX T`. Jaringan: `NET` (status), sedangkan `WIFI ...`/`MQTT ...` dikirim form Pengaturan dashboard dengan argumen hex. Nama panjang (`HELP`, `STATUS`, `TARE`, `RFID`, `CAL <gram>`) tetap diterima. Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard. Rinciannya ada di `docs/panduan-hardware.md` bagian 4–5.
+Perintah firmware di Serial Monitor (huruf besar/kecil sama): `H` bantuan, `S` status, `T` TARE, `C` wizard kalibrasi, `X` batal wizard, `R` cek RC522, angka massa (gram) di langkah 3 wizard, serta `RX <perintah>` yang meniru topik `cmd` (misalnya `RX PING`, `RX S`, `RX C`). Jaringan: `NET` (status), sedangkan `WIFI ...`/`MQTT ...` dikirim form Pengaturan dashboard dengan argumen hex. Nama panjang (`HELP`, `STATUS`, `TARE`, `RFID`, `CAL <gram>`) tetap diterima. Tombol GPIO25: klik pendek = TARE, tahan 2 detik = wizard. Rinciannya ada di `docs/panduan-hardware.md` bagian 4–5.
 
 ## Pin
 
@@ -58,7 +61,7 @@ Pin lama (HX711 di DOUT 15 dan SCK 4, LED di 25, buzzer di 26) hanya ada di `doc
 - **Core ESP32 2.0.17:** panggil `ledcSetup()` sebelum `ledcAttachPin()`. Urutan terbalik memunculkan error `LEDC is not initialized`.
 - **TARE wajib di platform kosong setiap boot** (`T` atau klik pendek tombol). Offset TARE tidak disimpan, sedangkan faktor kalibrasi disimpan di NVS (`Preferences`, namespace `trolley_sensor`, kunci `factor`). Firmware tidak dapat mengetahui apakah platform benar-benar kosong.
 - **Indikator lokal:** pertahankan pemanggilan `playEventIndicator()` di awal `sendToServer()`.
-- **Jaringan kampus menutup port MQTT 8883 dan menyadap TLS** (sertifikat diterbitkan `ns4.edge.telkomuniversity.ac.id`). Uji MQTT dan `bridge --mqtt` dari hotspot. Firmware mewajibkan verifikasi sertifikat, jadi di jaringan kampus MQTT memang tidak tersambung.
+- **Jaringan kampus menutup port MQTT 8883 dan menyadap TLS** (sertifikat diterbitkan `ns4.edge.telkomuniversity.ac.id`). Uji MQTT dan `bridge --mqtt` dari hotspot. Firmware mewajibkan verifikasi sertifikat, jadi di jaringan kampus MQTT memang tidak tersambung. Jaringan tamu kampus (14 Des 2026) juga menolak SSH ke server tim dan membelokkan DNS `*.103-155-224-184.sslip.io` ke `10.254.11.34`; koneksi langsung ke IP `103.155.224.184` tetap berjalan.
 - **Kode tempelan dari aplikasi chat** pernah kehilangan semua operator `||` dan membawa pin lama. Pulihkan `src/main.cpp` dari git, bukan dari tempelan.
 - **Reset loop `rst:0x3 (SW_RESET)`** tepat setelah `entry 0x400805e4`, tanpa satu baris pun dari firmware, berarti bootloader menolak app di flash, misalnya karena upload terpotong. Tutup semua Serial Monitor dan dashboard, lalu upload ulang.
 - **`[SENSOR] raw=0` terus-menerus dengan `hx711_online: true`** berarti HX711 tidak mendapat catu atau GND (DOUT tertahan LOW). Firmware belum mendeteksi raw nol atau konstan: `TARE` tetap diterima dengan offset 0, sedangkan `CAL` ditolak. Raw yang tertahan di 8.388.607 menunjuk ke sisi analog (A+/A−/E+/E−).
@@ -68,7 +71,7 @@ Pin lama (HX711 di DOUT 15 dan SCK 4, LED di 25, buzzer di 26) hanya ada di `doc
 
 ## Log uji
 
-Dashboard yang dibuka lewat `web/tools/serve.mjs` menulis `logs/` (diabaikan git):
+Dashboard yang dibuka lewat `web/tools/serve.mjs`, serta `bridge.mjs` sendiri, menulis `logs/` (diabaikan git):
 - log Serial mentah per koneksi di `logs/serial/<tanggal>/`;
 - jurnal Sesi Uji di `logs/sesi/`;
 - laporan bug di `logs/bug/`.
@@ -89,10 +92,11 @@ Untuk debug, minta pemilik menempelkan path folder bug, atau baca file terbaru d
 | --- | --- |
 | `docs/panduan-hardware.md` | Asumsi perangkat, wiring, upload (PlatformIO dan Arduino IDE), kalibrasi, perintah Serial |
 | `docs/firmware.md` | Urutan `loop()`, aturan pemasangan UID dengan berat, kontrak payload dan event, parameter dan filter, transport |
-| `docs/mqtt.md` | Kontrak topik dan payload MQTT untuk anggota tim |
+| `docs/mqtt.md` | Kontrak topik, payload, dan perintah `cmd` MQTT untuk anggota tim |
+| `docs/keputusan.md` | Daftar keputusan bertanggal K-00 … K-17 (rasional perancangan untuk laporan TA) |
 | `docs/status-dan-uji.md` | Tabel status terkini, rencana uji di perangkat, jurnal uji hardware |
 | `docs/CHANGELOG.md` | Riwayat perubahan, termasuk pin lama |
-| `docs/arsitektur.md`, `docs/arsitektur.drawio` | Diagram arsitektur dan placeholder integrasi |
+| `docs/arsitektur.md`, `docs/arsitektur.drawio` | Diagram arsitektur (mermaid per 14 Des 2026; `.drawio` masih rencana UART lama) |
 | `web/README.md` | Dashboard 3D, monitor sensor, bridge, Node-RED, katalog produk |
 | `test/host/README.md` | Cakupan dan batas tes host firmware |
 | `tasks/` | Rencana implementasi per tanggal (`tasks/README.md`); rencana monitor sensor T13–T17 masih terbuka |

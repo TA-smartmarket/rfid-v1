@@ -1,6 +1,6 @@
 # Desain: barang keluar otomatis dengan berat cocok, penghapusan katalog contoh, dan kartu label yang dapat digeser
 
-Dibuat 12 Desember 2026 dari sesi brainstorming. Status per 12 Desember 2026: diimplementasikan (commit `73e76bd`, `befb666`, `58145da`, `10b32dc`, `c99e150`, dan dokumen); lulus tes host, unit test web, dan Playwright mode demo; belum diuji di hardware. Rencana: `tasks/2026-12-12-keluar-otomatis/`. Perubahan saat implementasi: bagian 14.
+Dibuat 12 Desember 2026 dari sesi brainstorming. Status per 12 Desember 2026: diimplementasikan (commit `73e76bd`, `befb666`, `58145da`, `10b32dc`, `c99e150`, dan dokumen); lulus tes host, unit test web, dan Playwright mode demo; belum diuji di hardware. Rencana: `tasks/2026-12-12-keluar-otomatis/`. Perubahan saat implementasi: bagian 14. Status terkini hanya di `docs/status-dan-uji.md`.
 
 ## 1. Latar belakang
 
@@ -279,3 +279,13 @@ Bagian ini merangkum perubahan yang perlu tercermin di naskah (Bab 3 dan Bab 4).
 - Garis penunjuk kartu tersemat menempel ke tepi kartu yang paling dekat dengan bola (bukan berdasarkan titik tengah kartu), agar garis tidak menyilang saat kartu berada di atas bola.
 - Flow Node-RED menambahkan `REMOVAL_SCAN_NEEDED` ke status RFID dan menulis cara pemasangan pada log `ITEM_REMOVED`.
 - Batasan tambahan yang ditemukan: barang yang keluar otomatis lalu dimasukkan kembali dalam 10 detik dianggap scan konfirmasi, sehingga peletakannya menjadi `WEIGHT_CHANGED_UNPAIRED`. Dicatat di `docs/firmware.md` bagian 3.2.
+
+## 15. Perubahan sesudah implementasi
+
+Dicatat 14 Desember 2026 (audit sinkron dokumen dan kode). Nilai di bagian sebelumnya adalah keputusan awal 12 Desember 2026; nilai yang berlaku sekarang ada di `docs/firmware.md`.
+
+- **Toleransi berat cocok** (`c3bf582`, 12 Des 2026, keputusan pemilik setelah sesi `ens6`): max(10 g, 4% berat masuk), bukan 10 g tetap seperti di R4 dan bagian 3–5 spec ini.
+- **Masuk lagi setelah scan konfirmasi** dalam 10 detik menjadi `ITEM_ADDED` (`reAdd`), bukan `WEIGHT_CHANGED_UNPAIRED` seperti tertulis di bagian risiko.
+- **Beban tanpa tag** (kenaikan tanpa scan) dicatat di daftar barang firmware agar tidak mengeluarkan barang bertag yang beratnya mirip.
+- **Sapu platform kosong:** barang bertag yang tersisa saat platform kosong dikirim sebagai `ITEM_REMOVED` dengan `match: "empty"`.
+- R3 ("jalur final UART") digantikan spec MQTT 12 Des 2026 (K-12 di `docs/keputusan.md`).

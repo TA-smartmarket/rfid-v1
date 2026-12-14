@@ -6,11 +6,16 @@ Jalankan dari root proyek dengan Python dan g++ tersedia di PATH:
 python test/host/run.py
 ```
 
-Runner mengompilasi `src/main.cpp` yang sebenarnya dengan pengganti API Arduino,
-HX711, MFRC522, SPI, dan Preferences. Daftar skenario ada di variabel `scenarios`
-pada `run.py` (47 skenario per 12 Desember 2026). Setiap skenario berjalan di proses baru.
+Runner mengompilasi `src/main.cpp` dan `src/net.cpp` yang sebenarnya dengan pengganti API Arduino,
+HX711, MFRC522, SPI, Preferences, WiFi, dan esp-mqtt (`mocks.hpp`). Daftar skenario ada di variabel
+`scenarios` pada `run.py` (48 skenario per 14 Desember 2026). Setiap skenario berjalan di proses baru.
 Semua file hasil kompilasi dibuat di direktori sementara dan dibersihkan otomatis.
-Output JSON diperiksa agar tetap valid serta berlabel simulasi dan belum terkirim.
+Output JSON diperiksa agar tetap valid, dengan `simulated: false` dan tanpa field `delivered`.
+
+Skenario jaringan (`net_*`) menguji konfigurasi Wi-Fi/broker, sambungan dan LWT, antrean offline,
+perintah dari topik `cmd` (sejak 14 Des 2026: wizard, `NET`, `WIFI`, penolakan `MQTT`/`CAL`/jaringan
+aktif, gema tersensor, perintah lebih dari 40 byte), dan cadangan jaringan Wi-Fi yang gagal
+(`net_wifi_fallback`).
 
 Skenario RFID menguji validasi reader (tes tulis-baca SPI, register uji dikembalikan,
 reader putus dilaporkan sekali, pulih dan antena ter-reset diinisialisasi ulang) serta

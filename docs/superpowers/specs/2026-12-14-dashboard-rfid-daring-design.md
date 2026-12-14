@@ -1,6 +1,6 @@
 # Desain: dashboard RFID daring di `rfid.103-155-224-184.sslip.io`
 
-Dibuat 14 Desember 2026 dari sesi brainstorming. Status: disetujui pemilik 14 Desember 2026; implementasi dimulai hari yang sama. Melengkapi [spec MQTT 12 Desember 2026](2026-12-12-mqtt-wifi-design.md): daftar perintah topik `cmd` diperluas.
+Dibuat 14 Desember 2026 dari sesi brainstorming. Status per 14 Desember 2026: disetujui pemilik, kode diimplementasikan hari yang sama (`7b24667`, `d7fc697`, `2123aff`, `c007041`); belum di-deploy ke server tim. Status terkini hanya di `docs/status-dan-uji.md`; keputusan K-15 sampai K-17 di `docs/keputusan.md`. Melengkapi [spec MQTT 12 Desember 2026](2026-12-12-mqtt-wifi-design.md): daftar perintah topik `cmd` diperluas.
 
 ## 1. Latar belakang
 
@@ -116,3 +116,16 @@ Perubahan pada server bersama hanya satu subdomain dan satu proses pm2.
 ## 12. Di luar lingkup
 
 Banyak akun atau peran (misalnya akun khusus melihat), login di mode laptop, mengganti endpoint HTTP Node-RED, `MQTT HOST/USER` dari ponsel, dan provisioning Wi-Fi tanpa jaringan tersimpan (captive portal atau BLE).
+
+## 13. Perubahan sesudah implementasi
+
+Dicatat 14 Desember 2026, sebagian dari audit sinkron dokumen dan kode hari yang sama.
+
+- **`RX` mengikuti aturan topik `cmd`** (K-16). Spec ini tidak menyebut `RX`, padahal `RX` dan `cmd` memakai jalur kode yang sama. Empat asersi tes host yang dulu memastikan `RX C`/`RX X`/`RX 174` ditolak diubah.
+- **Batas panjang perintah `cmd`** 40 → 224 byte. Tanpa perubahan ini `WIFI ADD` dengan kredensial nyata (lebih dari 39 karakter) dibuang tanpa log. Perintah yang terlalu panjang kini dicatat.
+- **Alasan penolakan wizard** (`[CAL DITOLAK] Wizard belum bisa dimulai …`) juga dicetak lewat `logLine()`, karena wizard dapat ditolak saat sampel belum penuh.
+- **Node-RED** tidak lagi berlangganan `+/+`: topik `cmd` dapat berisi `WIFI ADD` dengan password hex. Troli Node-RED juga tidak lagi dikosongkan saat sumber HTTP dan MQTT bergantian, dan dikosongkan saat `boot_id` berganti (temuan audit).
+- **Bridge mode laptop `--mqtt`** memakai daftar perintah yang sama (`isServerCommand()`) ke topik `cmd`; perintah jaringan tetap hanya dari loopback.
+- **Koreksi bagian 11:** bridge server berlangganan semua perangkat (`smartmarket/trolley/+/…`); `--device` hanya menentukan tujuan perintah.
+- **`monitor.html`** dilindungi login tetapi tidak punya tombol KELUAR. Aset login yang terbuka tanpa sesi ditambah `css/login.css`.
+- **Sensor password di `monitor.html`** dan pada awalan `RX` (`redactCommand()`) ikut diperbaiki (`c007041`).

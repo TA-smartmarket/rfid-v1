@@ -1,6 +1,6 @@
 # Desain: log Serial ke disk, jurnal sesi, dan laporan bug (tahap 1)
 
-Dibuat 11 Desember 2026 dari sesi brainstorming. Status per 11 Desember 2026: diimplementasikan (commit `4611ffb`); lulus unit test dan Playwright mode demo, belum dicoba dengan ESP32 fisik. Rencana: `tasks/2026-12-11-log-disk/`. Perubahan saat implementasi: lihat bagian 12.
+Dibuat 11 Desember 2026 dari sesi brainstorming. Status per 11 Desember 2026: diimplementasikan (commit `4611ffb`); lulus unit test dan Playwright mode demo, belum dicoba dengan ESP32 fisik. Rencana: `tasks/2026-12-11-log-disk/`. Perubahan saat implementasi: lihat bagian 12. Status terkini hanya di `docs/status-dan-uji.md`.
 
 ## 1. Latar belakang
 

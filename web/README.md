@@ -16,7 +16,7 @@ sudah dicetak `src/main.cpp` ke Serial. Kontrak payload dan event ada di
 
 ## Menjalankan
 
-Butuh Node.js 18+ (tanpa `npm install` untuk mode biasa).
+Butuh Node.js 20+ (tanpa `npm install` untuk mode biasa).
 
 ```bash
 cd web
@@ -31,7 +31,7 @@ Buka di **Chrome atau Edge desktop**, lalu pilih:
 | --- | --- |
 | **Serial** | ESP32 tercolok USB ke laptop ini. Tutup dulu Serial Monitor PlatformIO/Arduino, karena port COM hanya bisa dipakai satu aplikasi. |
 | **Demo** | Tanpa hardware. Simulator `DemoFirmware` di `js/sources/demo.js` mencetak format yang sama dengan firmware. Juga bisa dibuka dengan `?demo=1`. |
-| **WebSocket** | Data dari bridge (di bawah: serial atau demo → WebSocket, banyak layar, replay riwayat), atau dari koordinator nanti (bagian terakhir). |
+| **WebSocket** | Data dari bridge (di bawah: serial atau demo → WebSocket, banyak layar, replay riwayat), atau dari `bridge.mjs --mqtt` (broker) dan dashboard daring `--server` (bagian "Dashboard daring"). |
 
 Halaman harus dibuka lewat `http://localhost`, bukan dengan klik dua kali file
 (`file://`). Web Serial hanya aktif di localhost/HTTPS.
@@ -51,7 +51,7 @@ Satu laptop memegang port USB, sedangkan layar lain (HP, TV, laptop dosen) cukup
 
 ```bash
 cd web/tools/bridge
-npm install                     # sekali saja (ws, serialport)
+npm install                     # sekali saja (ws, serialport, mqtt)
 node bridge.mjs --list          # cari port, mis. COM5
 node bridge.mjs --port COM5     # http://localhost:8787/?ws=auto
 node bridge.mjs --port COM5 --lan                    # bisa dibuka dari HP di Wi-Fi yang sama
@@ -78,17 +78,17 @@ node bridge.mjs --demo --nodered https://nodered.103-155-224-184.sslip.io    # t
 
 | Alamat | Isi |
 | --- | --- |
-| `https://nodered.103-155-224-184.sslip.io/dashboard/sensor` | Dashboard (FlowFuse Dashboard 2.0): berat live, status sensor, isi troli (UID, berat, jam masuk), grafik berat 5 menit, log 50 event terakhir. Tanpa login |
-| `https://nodered.103-155-224-184.sslip.io/` | Editor flow, login dengan akun Node-RED tim. Flow ada di tab `Smart Market · Sensor` |
+| `https://nodered.103-155-224-184.sslip.io/dashboard/rfid` | Dashboard (FlowFuse Dashboard 2.0): berat live, status sensor, isi troli (UID, berat, jam masuk), grafik berat 5 menit, log 50 event terakhir. Tanpa login |
+| `https://nodered.103-155-224-184.sslip.io/` | Editor flow, login dengan akun Node-RED tim. Flow ada di tab `Smart Market · RFID` (nama sejak 14 Des 2026; sebelumnya `Smart Market · Sensor` di `/dashboard/sensor`) |
 
 ### MQTT (sejak 12 Desember 2026)
 
 Firmware mem-publish langsung ke broker tim lewat Wi-Fi; kontraknya di [`docs/mqtt.md`](../docs/mqtt.md).
 
 - **Isi Wi-Fi dan akun broker:** dashboard → Pengaturan → *Wi-Fi ESP32* dan *Akun broker MQTT* (sumber Serial). Perintah dikirim dalam hex, disimpan di NVS ESP32, dan disensor di konsol serta log disk (`WIFI ADD "ssid" ••••`). Chip `wifi`/`mqtt` di kartu troli membaca log `[WIFI]`/`[MQTT]`.
-- **Dashboard tanpa kabel:** `MQTT_USER=… MQTT_PASS=… node bridge.mjs --mqtt` (atau `mqtt.local.json` berisi `{"user","pass"}`, diabaikan git), lalu `http://localhost:8787/?ws=auto`. Bridge mengubah topik `event`/`log`/`status` menjadi baris Serial, membuang duplikat (`boot_id`, `seq`), mengirim `T`/`S`/`PING` ke topik `cmd`, menulis log disk sendiri, dan menyediakan `/api/log` untuk Sesi Uji.
-- **Node-RED:** flow kini juga berlangganan `smartmarket/trolley/+/+` lewat node MQTT In (broker TLS 8883). Deploy dengan `NR_MQTT_USER`/`NR_MQTT_PASS` agar akun broker tidak masuk file flow. Endpoint HTTP lama tetap ada sebagai cadangan; duplikat dibuang.
-- Jaringan kampus menutup port 8883; uji dari hotspot.
+- **Dashboard tanpa kabel:** `MQTT_USER=… MQTT_PASS=… node bridge.mjs --mqtt` (atau `mqtt.local.json` berisi `{"user","pass"}`, diabaikan git), lalu `http://localhost:8787/?ws=auto`. Bridge mengubah topik `event`/`log`/`status` menjadi baris Serial, membuang duplikat (`boot_id`, `seq`), meneruskan perintah dashboard ke topik `cmd` (hanya `T`, `S`, `PING`, `C`, `X`, massa, `NET`, `WIFI LIST/ADD/DEL`; daftar `isServerCommand()` di `tools/bridge/mqtt-source.mjs`), menulis log disk sendiri, dan menyediakan `/api/log` untuk Sesi Uji. Perintah `NET`/`WIFI`/`MQTT` hanya diterima dari laptop itu sendiri (loopback).
+- **Node-RED:** flow berlangganan `smartmarket/trolley/+/event`, `+/log`, dan `+/status` lewat node MQTT In (broker TLS 8883). Topik `cmd` sengaja tidak dilanggan karena dapat berisi `WIFI ADD` dengan password hex. Deploy dengan `NR_MQTT_USER`/`NR_MQTT_PASS` agar akun broker tidak masuk file flow. Endpoint HTTP lama tetap ada sebagai cadangan; duplikat dibuang (`boot_id`, `seq`), dan sejak 14 Des 2026 HTTP (`serial:COMx`) dan MQTT dari alat yang sama boleh bergantian tanpa mengosongkan troli. `boot_id` baru mengosongkan troli (ESP32 restart).
+- Jaringan kampus menutup port 8883, dan pada 14 Des 2026 DNS jaringan tamu kampus membelokkan `*.103-155-224-184.sslip.io` ke `10.254.11.34`; uji dari hotspot.
 
 Alamat Node-RED tetap di subdomain `nodered.` (ditegaskan pemilik 14 Desember 2026). Domain
 utama `103-155-224-184.sslip.io` dipakai aplikasi belanja tim di port 443, sedangkan broker
@@ -99,7 +99,7 @@ menyadap TLS.
 
 - Bridge mengirim batch tiap 0,5 detik ke `POST /smart-market/sensor`. Isinya payload JSON,
   log `[SENSOR]`, dan banner boot. Katalog produk tidak dikirim. Log untuk
-  manusia seperti `[TX-SIMULASI]` tidak dikirim. Format body ada di `tools/bridge/nodered.mjs`.
+  manusia lainnya tidak dikirim. Format body ada di `tools/bridge/nodered.mjs`.
 - Bila Node-RED tidak bisa dihubungi, data diantrekan (maksimal 500 item; sampel `[SENSOR]`
   terlama dibuang lebih dulu) dan dikirim ulang tiap 3 detik. Bridge mencetak satu pesan saat
   gagal dan satu pesan saat tersambung lagi.
@@ -137,7 +137,7 @@ Bila dashboard dibuka lewat `node tools/serve.mjs` (atau `start-dashboard.cmd`),
 
 - Chip **LOG DISK** di kartu konsol menunjukkan `aktif`, `mati`, atau `error`; arahkan kursor untuk melihat nama file atau alasannya.
 - Mode demo hanya dicatat dengan `?demo=1&log=1`, dengan file berakhiran `_demo`. Sumber WebSocket tidak dicatat agar beberapa layar tidak menulis log ganda.
-- Halaman yang dibuka lewat bridge (port 8787) belum menulis log; chip menunjukkan `mati`.
+- Bridge (`bridge.mjs`, sejak `2bc2c57`) menulis log Serial sendiri ke `logs/serial/<tanggal>/<jam>_<sumber>.log` dan menyediakan `/api/log`, sehingga Sesi Uji dan laporan bug juga berjalan di halaman lewat bridge. Halaman sumber WebSocket tidak menulis log sendiri agar tidak ganda.
 - Setelah menyimpan laporan bug, path folder disalin ke clipboard. Tempelkan path itu ke Claude Code untuk dibantu debug.
 - `LOG_DIR=<folder> node tools/serve.mjs` menulis ke folder lain (dipakai untuk pengujian).
 
@@ -152,7 +152,7 @@ Bila dashboard dibuka lewat `node tools/serve.mjs` (atau `start-dashboard.cmd`),
    [`docs/panduan-hardware.md`](../docs/panduan-hardware.md) bagian 4.
 4. Tunggu chip **stabil** bertitik hijau. Scan tag: bola hantu berkedip di atas troli dengan hitung mundur 10 detik.
 5. Masukkan barang. Bola jatuh ke keranjang, label muncul di samping, dan daftar serta total harga bertambah.
-6. Untuk mengeluarkan: scan tag barang yang masih di troli (bolanya berkedip), lalu angkat barangnya.
+6. Untuk mengeluarkan: angkat barangnya. Firmware mencocokkan penurunan berat dengan berat saat masuk; bila cocok dengan beberapa barang, banner meminta scan barang yang diangkat dalam 10 detik.
 
 Opsi **Cegah reset ESP32 saat menyambung** (Pengaturan) melepas RTS lalu DTR. Urutan ini
 menghindari pulsa reset pada rangkaian auto-reset DevKit. Kalau ESP32 tetap restart, dashboard
@@ -173,7 +173,7 @@ dan muncul peringatan untuk TARE ulang. Error serial non-fatal saat bootloader m
 | Presentasi tanpa hardware | `?demo=1`, atau `?demo=1&kiosk=1`. Tombol demo: tambah/keluarkan barang, perubahan tanpa scan, scan tanpa barang, restart ESP. **- Barang** mengangkat barang tanpa scan seperti alur normal; bila berat cocok dengan beberapa barang, simulator menempelkan barang itu ke reader |
 | Kartu label 3D | Tarik kartu nama barang di samping troli untuk memindahkannya; garis penunjuk tetap menempel ke bola. Klik biasa tetap memilih barang, klik ganda mengembalikan kartu ke kolomnya. Murni tampilan; posisi hilang saat barang keluar atau halaman dimuat ulang |
 | Bunyi | Pengaturan → Bunyi saat barang masuk/keluar |
-| Konsol ringkas | Tab **Konsol** (`index.html`) atau kartu **KONSOL** (`monitor.html`): satu baris per kejadian (`waktu · #seq · EVENT · detail`), warna hanya untuk status. Klik baris event untuk membuka JSON mentahnya. `[TX-SIMULASI]` tidak ditampilkan; `[SENSOR]` dan `TELEMETRY` dapat disembunyikan. Perintah yang dikirim tampil sebagai `> T` |
+| Konsol ringkas | Tab **Konsol** (`index.html`) atau kartu **KONSOL** (`monitor.html`): satu baris per kejadian (`waktu · #seq · EVENT · detail`), warna hanya untuk status. Klik baris event untuk membuka JSON mentahnya. baris `[TX-SIMULASI]` dari log sebelum 12 Des 2026 tidak ditampilkan; `[SENSOR]` dan `TELEMETRY` dapat disembunyikan. Perintah yang dikirim tampil sebagai `> T` |
 | Wizard kalibrasi | Tombol **C · Kalibrasi** atau tombol fisik ditahan 2 detik. Panel menampilkan langkah 1–3 dari event `CAL_*`, isian massa di langkah 3, dan **Batal (X)**. Di mode demo, **+ Barang** pada langkah 2 meletakkan beban acuan 500 g |
 | Perintah singkat | `T` tare, `S` status, `C` kalibrasi, `X` batal, `H` bantuan, `R` cek RFID; huruf kecil boleh. Nama panjang (`TARE`, `STATUS`, `CAL <gram>`) tetap diterima |
 
@@ -204,7 +204,7 @@ key `smt.catalog.local.v1`):
 | `RFID_INVALID` / `RFID_OFFLINE` | Toast peringatan (UID ditolak) / error (reader RC522 tidak merespons); keranjang tidak berubah |
 | `CAL_STARTED` / `CAL_ZERO_OK` / `CAL_LOAD_OK` / `CAL_ABORTED` | Panel wizard kalibrasi di konsol; keranjang tidak berubah |
 | Berat terukur ≠ jumlah barang (≥ 20 g, stabil) | Peringatan selisih + bola abu "Beban tanpa tag" |
-| Berat keluar beda lebih dari 10 g dari saat masuk | Peringatan `REMOVED_MISMATCH` (toleransi sama dengan firmware) |
+| Berat keluar beda lebih dari max(10 g, 4% berat masuk) dari saat masuk | Peringatan `REMOVED_MISMATCH` (toleransi sama dengan firmware) |
 | UID masuk dua kali / keluar tanpa pernah masuk | Peringatan |
 | ESP32 restart, payload terlewat (`seq` loncat) | Peringatan; keranjang dipertahankan |
 | Tidak ada data > 7 dtk | Status "Terhubung, tapi tidak ada data" |
@@ -252,16 +252,35 @@ katalog lokal, tata letak bola
 (tidak saling tembus), label, dan integrasi simulator → parser → keranjang selama 20 menit
 simulasi dengan beberapa seed.
 
-## Menyambung ke ESP32 koordinator nanti
+## Dashboard daring (`bridge.mjs --mqtt --server`)
 
-Jalur final adalah UART dua arah dari ESP32 sensor ke ESP32-S3 koordinator, tanpa MQTT
-(lihat [`docs/firmware.md`](../docs/firmware.md) bagian 6). Dashboard ini tetap menjadi alat
-monitoring dan uji, dengan WebSocket sebagai jalurnya: dari bridge di laptop seperti sekarang,
-atau langsung dari koordinator bila kelak koordinator memakai Wi-Fi.
+Dibuat 14 Desember 2026 (keputusan K-15, spec `docs/superpowers/specs/2026-12-14-dashboard-rfid-daring-design.md`). Tujuannya membuka dashboard 3D dari ponsel di mana saja tanpa laptop menyala. Alamat rencananya `https://rfid.103-155-224-184.sslip.io`; **per 14 Desember 2026 belum di-deploy ke server tim** (status di `docs/status-dan-uji.md`).
 
-Untuk opsi kedua, koordinator cukup mengirim **baris yang sama** (payload JSON satu baris)
-lewat WebSocket, misalnya `AsyncWebSocket::textAll(line)`, dan meneruskan pesan teks dari klien
-sebagai perintah RX. Dashboard tinggal dibuka dengan `?ws=ws://<ip-koordinator>/ws`.
+```bash
+cd web/tools/bridge
+node akun.mjs <user>                     # buat/ganti akun; password ditanya (minimal 8 karakter)
+node bridge.mjs --mqtt --server          # wajib mqtt.local.json (akun broker) dan auth.local.json (akun dashboard)
+```
+
+- **Login:** halaman `login.html` (gaya Monolith) dengan USERNAME dan PASSWORD. Satu akun; hash `scrypt` dan kunci HMAC sesi disimpan di `web/tools/bridge/auth.local.json` (diabaikan git). Cookie `rfid_sesi` (`HttpOnly`, `Secure`, `SameSite=Strict`) berlaku 30 hari. Menjalankan `akun.mjs` lagi membatalkan semua sesi; restart bridge sesudahnya.
+- **Yang dilindungi:** semua halaman, `/api/*`, dan WebSocket `/ws`. Tanpa sesi, halaman diarahkan ke `/login`, sedangkan API dan WebSocket mendapat 401. Halaman memeriksa `GET /api/sesi` sebelum membuka WebSocket karena browser tidak dapat membaca status 401 WebSocket. WebSocket juga menolak `Origin` dari situs lain (403). Lima kali gagal login dari satu alamat dalam 15 menit → ditolak sementara (alamat dari `X-Forwarded-For` hanya bila koneksi datang dari Caddy).
+- **Perintah dari ponsel:** `T`, `S`, `PING`, wizard `C`/`X`/massa, `NET`, `WIFI LIST/ADD/DEL`. `MQTT HOST/USER`, `CAL <gram>`, `H`, dan `R` ditolak bridge. Firmware sendiri menolak `WIFI ADD/DEL` untuk jaringan yang sedang dipakai ([`docs/firmware.md`](../docs/firmware.md) bagian 6.1).
+- **Pengaturan di mode server:** blok AKUN DASHBOARD dengan tombol KELUAR, form Wi-Fi ESP32 aktif, form akun broker disembunyikan. `monitor.html` ikut dilindungi login tetapi tidak punya tombol KELUAR.
+- **Mode server hanya mendengarkan `127.0.0.1`.** Akses dari luar lewat Caddy (HTTPS).
+
+Deploy ke server tim (dari jaringan yang tidak memblokir SSH; jaringan tamu kampus menolak port 22 pada 14 Des 2026):
+
+1. Clone repo publik ke direktori rumah akun server (cabang `dashboard-web`), lalu `npm ci` di `web/tools/bridge`.
+2. Isi `mqtt.local.json` dengan akun broker dan buat akun dashboard dengan `node akun.mjs <user>`.
+3. `pm2 start bridge.mjs --name rfid-dashboard -- --mqtt --server`, lalu `pm2 save`.
+4. `sudo subdomain add rfid 8787` (skrip server yang menulis konfigurasi Caddy).
+5. Pembaruan: `git pull`, lalu `pm2 restart rfid-dashboard`.
+
+## Jalur data final dan klien WebSocket lain
+
+Sejak 12 Desember 2026 jalur final adalah ESP32 sensor → Wi-Fi → broker MQTT tim (K-12), bukan UART ke ESP32-S3 seperti rencana awal (K-00). Dashboard ini tetap alat monitoring dan uji.
+
+Klien atau server lain dapat memberi data ke dashboard lewat WebSocket dengan format baris yang sama seperti Serial (payload JSON satu baris dan log), lalu meneruskan pesan teks dari klien sebagai perintah. Dashboard dibuka dengan `?ws=ws://<host>/ws`.
 Kirim `[BRIDGE] REPLAY_START id=<sesi> n=<jumlah>`, riwayat event, lalu `[BRIDGE] REPLAY_END`
 ke klien baru jika ingin isi keranjang langsung tersusun. `id` acak per boot server.
 Dengan `id` yang sama, klien menyusun ulang keranjang dari nol. Dengan `id` baru (server restart),

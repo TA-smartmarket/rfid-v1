@@ -1,6 +1,6 @@
 # Desain: kalibrasi terpandu, perintah inisial, dan konsol web ringkas
 
-Dibuat 11 Desember 2026 dari sesi brainstorming (sub-proyek A). Status per 11 Desember 2026: diimplementasikan (commit `7a38a71` firmware, `8d0301c` web); lulus tes host dan Playwright, belum diuji di hardware. Rencana: `tasks/2026-12-11-kalibrasi-wizard/`. Tambahan saat implementasi: lihat bagian 10.
+Dibuat 11 Desember 2026 dari sesi brainstorming (sub-proyek A). Status per 11 Desember 2026: diimplementasikan (commit `7a38a71` firmware, `8d0301c` web); lulus tes host dan Playwright, belum diuji di hardware. Rencana: `tasks/2026-12-11-kalibrasi-wizard/`. Tambahan saat implementasi: lihat bagian 10. Status terkini hanya di `docs/status-dan-uji.md`.
 
 ## 1. Latar belakang
 

@@ -76,19 +76,49 @@ Riwayat node sensor dan dashboard web, diurutkan dari yang terlama. Status terki
 - **Log disk dan laporan bug** (spec `docs/superpowers/specs/2026-12-11-log-disk-dan-laporan-bug-design.md`, commit `4611ffb`): `serve.mjs` mendapat API lokal `/api/log` yang menulis ke `logs/` (diabaikan git). Isinya log Serial mentah per koneksi Web Serial, folder jurnal per Sesi Uji (README, CSV, PNG, potongan log), dan folder laporan bug (README, log 10 menit terakhir, `events.csv`, `state.json`, error console). Tombol **Laporkan bug** menyalin path folder agar dapat ditempelkan ke Claude Code. Verifikasi: 207 unit test dan 56 pemeriksaan Playwright mode demo; belum dicoba dengan ESP32 fisik.
 - Sore hari pemilik melaporkan HX711 dan RC522 normal kembali dan wizard kalibrasi berjalan di alat. Laporan ini belum dibuktikan dengan log.
 
-## 12 Desember 2026 (commit `6171a64`–`c99e150`)
+## 12 Desember 2026 (commit `6171a64`–`fd1a17e`)
 
 - **Barang keluar dengan berat cocok** (spec `docs/superpowers/specs/2026-12-12-keluar-otomatis-berat-cocok-design.md`, firmware `befb666`). Sesi uji `ens2` menunjukkan barang yang diangkat tanpa scan selalu menjadi `WEIGHT_CHANGED_UNPAIRED`, karena reader di luar troli membuat berat turun sebelum tag dapat discan. Firmware kini menyimpan daftar barang di RAM (`CART_MAX` 32) dan mencocokkan penurunan berat dengan berat saat masuk (`MATCH_TOLERANCE_G` 10 g). Satu kandidat: `ITEM_REMOVED` dengan `match: "weight"`. Dua kandidat atau lebih: event baru `REMOVAL_SCAN_NEEDED`, pola 2 bip sedang, dan state `WAIT_TAG` 10 detik untuk scan susulan (`match: "scan_after"`). Semua payload mendapat field `match`. Scan konfirmasi setelah keluar otomatis tidak memicu `RFID_SCAN`. Perintah `S` mencetak daftar barang.
 - **Web** (`58145da`, `10b32dc`): parser dan keranjang mengenali `REMOVAL_SCAN_NEEDED` dan `match`; toleransi keluar di web disamakan menjadi 10 g (sebelumnya max(20 g, 15%)). Dashboard menampilkan banner "BERAT TURUN · SCAN BARANG YANG DIANGKAT", penanda `?` di grafik, dan pesan "berat cocok". Simulator, bridge demo, dan flow Node-RED mengikuti aturan baru; hash determinisme simulator direkam ulang.
 - **Katalog contoh dihapus** (`73e76bd`): `web/catalog.json` dihapus karena master produk dikelola anggota tim lain. Dashboard memakai katalog lokal di browser (ekspor `katalog-lokal.json`); simulator memakai `DEMO_PRODUCTS` (UID dan berat). Node-RED tidak lagi menerima katalog; isi troli berisi UID dan berat.
 - **Kartu label 3D dapat digeser** (`c99e150`), murni tampilan.
-- Node-RED tim pindah ke `https://103-155-224-184.sslip.io/`; contoh perintah di dokumen diperbarui. Deploy flow baru belum dilakukan.
+- Node-RED tim pindah ke `https://103-155-224-184.sslip.io/`; contoh perintah di dokumen diperbarui. Deploy flow baru belum dilakukan. (Catatan ini dibatalkan 14 Desember 2026: Node-RED tetap di `nodered.`, lihat K-14.)
 - Verifikasi: 39 skenario host, 224 unit test web, `pio run` (RAM 7,0%, flash 24,1%), dan pemeriksaan Playwright mode demo. Aturan keluar baru belum diuji di hardware.
 - **MQTT lewat Wi-Fi** (keputusan tim, spec `docs/superpowers/specs/2026-12-12-mqtt-wifi-design.md`, commit `e3b03bf`–dokumen): ESP32 sensor langsung ke broker `mqtts://103-155-224-184.sslip.io:8883` dengan esp-mqtt (`src/net.cpp`), menggantikan rencana UART ke ESP32-S3. Topik `event`/`log`/`status`/`cmd`, antrean offline 50 event, payload `boot_id` + `transport: "mqtt"` tanpa `delivered`. Wi-Fi (maksimal 3) dan akun broker diisi dari Pengaturan dashboard (hex, NVS, disensor di log). `bridge.mjs --mqtt` untuk dashboard tanpa kabel (log disk dan `/api/log` di bridge), flow Node-RED dengan MQTT In. Kontrak tim: `docs/mqtt.md`. Verifikasi: 44 skenario host, 233 unit test web, `pio run` (RAM 21,3%, flash 75,7%). Belum diuji di hardware atau broker asli; jaringan kampus menutup port 8883.
 - **Perbaikan dari uji cepat `ens6`** (`c3bf582`, `8919c19`): publish MQTT lewat task `net_tx` (antrean `esp_mqtt_client_enqueue` terlalu lambat dan membuang pesan >30 s), toleransi berat cocok max(10 g, 4%), beban tanpa tag dicatat di daftar firmware agar tidak mengeluarkan barang lain, barang yang dimasukkan lagi setelah scan konfirmasi menjadi `ITEM_ADDED`, dan sapu platform kosong dengan `ITEM_REMOVED` `match: "empty"`. Web, simulator, dan flow Node-RED mengenali `empty`. Verifikasi: 47 skenario host, 235 unit test, Playwright mode demo. Belum diuji di alat.
 
-## 14 Desember 2026
+## 14 Desember 2026 (commit `9fd187d`–sekarang)
 
-- Alamat Node-RED tim kembali ke `https://nodered.103-155-224-184.sslip.io/` (ditegaskan pemilik). Domain utama dipakai aplikasi belanja tim; broker MQTT tetap di domain utama karena sertifikat port 8883 hanya berlaku untuk nama itu. Contoh perintah di `CLAUDE.md`, `web/README.md`, dan info tab flow diperbarui.
-- Flow Node-RED baru (MQTT In, tanpa katalog, `REMOVAL_SCAN_NEEDED`, `match`) di-deploy ke alamat `nodered.`. Node MQTT In tersambung ke broker dan dashboard menerima log `[SENSOR]` serta status dari ESP32 fisik.
-- **Perbaikan adaptor MQTT Node-RED:** log `[SENSOR]` sebelum TARE (`berat=belum valid`, tanpa `noise_pp`) dibuang oleh regex lama, sehingga raw HX711 kosong dan chip data menampilkan `TIDAK ADA DATA` walau ESP32 publish tiap detik. Adaptor kini mengikuti aturan `parseSensorLine()` di web. Verifikasi: 236 unit test web, lalu dashboard di server menampilkan raw dan `online`.
+Keputusan baru: K-14 sampai K-17 di [`keputusan.md`](keputusan.md). Spec: `docs/superpowers/specs/2026-12-14-dashboard-rfid-daring-design.md`.
+
+**Keputusan**
+
+- K-14: alamat Node-RED tim tetap `https://nodered.103-155-224-184.sslip.io/` (ditegaskan pemilik). Domain utama dipakai aplikasi belanja tim; broker MQTT tetap di domain utama karena sertifikat port 8883 hanya berlaku untuk nama itu.
+- K-15: dashboard daring `rfid.103-155-224-184.sslip.io` (`bridge.mjs --mqtt --server` di server tim) dengan halaman login; kalibrasi dan Wi-Fi dapat diatur dari ponsel; `MQTT HOST/USER` tetap hanya Serial. Alternatif yang ditolak tercatat di spec bagian 2.
+- K-16: `RX` di Serial mengikuti aturan topik `cmd`. K-17: jaringan Wi-Fi aktif tidak dapat diubah dari jarak jauh; jaringan yang gagal dilewati 60 detik.
+
+**Firmware** (`7b24667`)
+
+- Topik `cmd` dan `RX` menerima `C`, `X`, massa langkah 3, `NET`, `WIFI LIST/ADD/DEL`; `WIFI ADD/DEL` untuk jaringan aktif, `MQTT ...`, `CAL <gram>`, `H`, dan `R` ditolak dengan log.
+- Buffer perintah `cmd` 40 → 224 byte. Sebelumnya `WIFI ADD` dengan kredensial nyata dibuang tanpa log.
+- Gema perintah di `[MQTT] Perintah dari topik cmd` dan `[RX-SIMULASI]` menyensor argumen `WIFI`/`MQTT`. Sebelumnya password hex dapat terkirim ke topik `log`.
+- Umpan balik wizard (`[CAL DITOLAK]`, massa tidak valid, dan lain-lain) dicetak lewat `logLine()` agar terlihat di dashboard daring.
+- Cadangan jaringan: jaringan yang gagal menyambung dilewati 60 detik (`NET_WIFI_FAIL_COOLDOWN_MS`).
+- Verifikasi: 48 skenario host, `pio run` (RAM 22,7%, flash 75,9%). Belum diuji di hardware.
+
+**Web dan alat uji**
+
+- `9fd187d`: adaptor MQTT Node-RED kini menerima log `[SENSOR]` sebelum TARE (`berat=belum valid`, tanpa `noise_pp`). Sebelumnya raw kosong dan chip data menampilkan `TIDAK ADA DATA` walau ESP32 publish tiap detik.
+- `d7fc697`: `bridge.mjs --mqtt --server` (hanya 127.0.0.1, semua halaman/API/WebSocket memerlukan sesi), `auth.mjs` (scrypt, cookie HMAC 30 hari, pembatas 5 gagal/15 menit, cek Origin), `akun.mjs`, halaman `login.html` bergaya Monolith, pemeriksaan `/api/sesi` sebelum WebSocket, tombol KELUAR. `.gitignore` menambah `web/tools/bridge/auth.local.json`.
+- `2123aff`: Node-RED menjadi tab `Smart Market · RFID` dan halaman `RFID + Load Cell` di `/dashboard/rfid`; MQTT In berlangganan `event`, `log`, `status` saja (tanpa `cmd`); troli tidak dikosongkan saat sumber HTTP dan MQTT bergantian; `boot_id` baru mengosongkan troli; chip "Bridge" menjadi "Data masuk".
+- `c007041`: konsol `monitor.html` menyensor `WIFI ADD`/`MQTT USER`; `redactCommand()` juga menangani awalan `RX`.
+- Simulator demo mengikuti aturan perintah jaringan baru (`7b24667`, kontrak firmware–web).
+- Verifikasi: 251 unit test web; `bridge --server` diuji lokal dengan curl, klien WebSocket, dan Chrome headless.
+
+**Uji di alat** (jurnal 3.4)
+
+- Node-RED menerima log `[SENSOR]` dan status ESP32 fisik lewat MQTT (no. 1). Firmware sesudah `c3bf582` berjalan di alat (no. 2). DNS jaringan tamu kampus membelokkan `*.sslip.io` (no. 3).
+
+**Dokumen**
+
+- Audit sinkron dokumen dan kode (14 Des 2026): narasi UART/placeholder di `README.md`, `docs/firmware.md`, `docs/arsitektur.md`, dan `web/README.md` diganti; `docs/firmware.md` mendapat mesin keadaan pemasangan, format log `[SENSOR]`, aturan perintah jaringan (bagian 6.1), dan tabel parameter jaringan; status dan jurnal dinaikkan sesuai log `ens2`–`ens6`; `docs/keputusan.md` dibuat sebagai indeks keputusan bertanggal.
