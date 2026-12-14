@@ -53,6 +53,15 @@ Berlaku sejak firmware `7b24667` (14 Des 2026). Sebelumnya hanya `T`, `S`, dan `
 - Gema perintah di log (`[MQTT] Perintah dari topik cmd: …`) menyensor argumen `WIFI` dan `MQTT`, misalnya `WIFI ADD (argumen disensor)`.
 - Isi topik `cmd` sendiri tidak dienkripsi selain oleh TLS: pemegang akun broker dapat membaca password Wi-Fi (hex) yang dikirim lewat topik ini. Hex bukan enkripsi.
 
+## Penerima di server toko
+
+`rfid_bridge.py` di repo `new-app` (`server-toko/`) berlangganan `+/event` dan `+/status`:
+
+- `ITEM_ADDED` dan `ITEM_REMOVED` mengubah keranjang sesi yang sedang aktif di troli. `RFID_SCAN` saja tidak mengubah keranjang.
+- `uid` harus sama dengan `PRODUCTS.rfid_tag` di MySQL; tag yang tidak dikenal hanya dicatat.
+- Berat (`weight_g`, `delta_g`) disimpan di tabel `sc_weight_events` dengan jam server saat pesan tiba.
+- `TROLLEY_SENSOR_01` dipetakan ke `TROLLEY-01`.
+
 ## Contoh
 
 ```bash
