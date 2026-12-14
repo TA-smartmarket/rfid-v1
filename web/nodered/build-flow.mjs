@@ -27,9 +27,11 @@ let logChanged = false;
 let cartChanged = false;
 
 const source = String(body.source || 'tidak diketahui').slice(0, 40);
-if (st.source !== source) {
-    // Sumber berganti (mis. demo -> alat asli): data lama tidak dicampur.
-    st.log = []; st.cart = []; st.sensor = null; st.status = null; st.rfid = null;
+// Data demo dan data alat tidak dicampur. HTTP (serial:COMx) dan MQTT dari alat yang sama boleh bergantian
+// tanpa mengosongkan troli (temuan audit 14 Des 2026).
+const isDemo = (s) => s === 'demo';
+if (!st.source || isDemo(st.source) !== isDemo(source)) {
+    st.log = []; st.cart = []; st.sensor = null; st.status = null; st.rfid = null; st.boot = null;
     chart.push({ payload: [] });
     logChanged = cartChanged = true;
 }
@@ -59,6 +61,14 @@ for (const it of body.items.slice(0, 500)) {
         }
     } else if (it.kind === 'payload' && it.data && typeof it.data.event === 'string') {
         const p = it.data;
+        // boot_id baru = ESP32 restart: daftar barang di RAM firmware hilang, jadi troli di sini ikut dikosongkan.
+        if (typeof p.boot_id === 'string') {
+            if (st.boot && st.boot !== p.boot_id) {
+                if (st.cart.length) { st.cart = []; cartChanged = true; }
+                addLog(ts, 'ESP32 RESTART (boot_id baru, perlu TARE)', null);
+            }
+            st.boot = p.boot_id;
+        }
         // QoS 1 dan antrean firmware bisa mengirim ulang: buang duplikat (boot_id, seq).
         if (typeof p.boot_id === 'string' && Number.isInteger(p.seq)) {
             if (!st.seen || st.seen.boot !== p.boot_id) st.seen = { boot: p.boot_id, seqs: [] };
@@ -142,9 +152,9 @@ if (kind === 'event') {
 }
 return item ? { payload: { source: 'mqtt', items: [item] } } : null;`;
 
-const WATCHDOG = String.raw`// Menandai bila bridge berhenti mengirim data.
+const WATCHDOG = String.raw`// Menandai bila data (MQTT atau bridge) berhenti masuk.
 const seen = flow.get('lastSeen');
-if (!seen) return { payload: 'belum ada data · jalankan bridge --nodered' };
+if (!seen) return { payload: 'belum ada data · cek ESP32 (MQTT) atau bridge --nodered' };
 const age = Math.round((Date.now() - seen) / 1000);
 const jam = new Date(seen).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false });
 return { payload: age <= 5 ? 'online · data ' + age + ' dtk lalu' : 'TIDAK ADA DATA sejak ' + jam };`;
@@ -158,13 +168,14 @@ if (st) {
 }
 return [{ payload: [] }, { payload: [] }, { payload: '0 barang · 0.000 kg' }, { payload: [] }];`;
 
-const INFO = `Data sensor RFID + load cell (ESP32 sensor troli) dari bridge.mjs.
+const INFO = `Data sensor RFID + load cell (ESP32 sensor troli).
 
-Jalankan di laptop yang tercolok ESP32:
+Sumber utama: topik MQTT smartmarket/trolley/+/event|log|status (ESP32 lewat Wi-Fi).
+Cadangan tanpa Wi-Fi, dari laptop yang tercolok ESP32:
     cd web/tools/bridge
     node bridge.mjs --port COM5 --nodered ${'https://nodered.103-155-224-184.sslip.io'}
 
-Dashboard: /dashboard/sensor
+Dashboard: /dashboard/rfid
 Endpoint: POST /smart-market/sensor, body { source, items } (web/tools/bridge/nodered.mjs).
 State disimpan di context flow (memori), hilang bila Node-RED restart.`;
 
@@ -193,7 +204,7 @@ const configs = [
     sizes: { density: 'default', pagePadding: '12px', groupGap: '12px', groupBorderRadius: '6px', widgetGap: '12px' },
   },
   {
-    id: PAGE, type: 'ui-page', name: 'Sensor Troli', ui: BASE, path: '/sensor', icon: 'scale-balance',
+    id: PAGE, type: 'ui-page', name: 'RFID + Load Cell', ui: BASE, path: '/rfid', icon: 'scale-balance',
     layout: 'grid', theme: THEME,
     breakpoints: [
       { name: 'Default', px: '0', cols: '3' }, { name: 'Tablet', px: '576', cols: '6' },
@@ -261,18 +272,19 @@ const nodes = [
     clientid: '', autoConnect: true, usetls: true, tls: '', protocolVersion: '4', keepalive: '60',
     cleansession: true, birthTopic: '', closeTopic: '', willTopic: '', sessionExpiry: '',
   },
-  {
-    id: id('mqtt-in'), type: 'mqtt in', z: TAB, name: 'smartmarket/trolley/+/+', topic: 'smartmarket/trolley/+/+',
-    qos: '1', datatype: 'utf8', broker: BROKER, nl: false, rap: true, rh: 0, inputs: 0, x: 170, y: 160,
+  // Tiga langganan terpisah, bukan +/+: topik cmd dapat berisi WIFI ADD dengan password (hex).
+  ...[['mqtt-in', 'event', 160], ['mqtt-in-log', 'log', 200], ['mqtt-in-status', 'status', 240]].map(([key, kind, y]) => ({
+    id: id(key), type: 'mqtt in', z: TAB, name: `smartmarket/trolley/+/${kind}`, topic: `smartmarket/trolley/+/${kind}`,
+    qos: '1', datatype: 'utf8', broker: BROKER, nl: false, rap: true, rh: 0, inputs: 0, x: 170, y,
     wires: [[id('mqtt-adapt')]],
-  },
+  })),
   {
     id: id('mqtt-adapt'), type: 'function', z: TAB, name: 'MQTT ke item', func: MQTT_ADAPT, outputs: 1,
     timeout: 0, noerr: 0, initialize: '', finalize: '', libs: [], x: 400, y: 160, wires: [[id('process')]],
   },
-  { id: TAB, type: 'tab', label: 'Smart Market · Sensor', disabled: false, info: INFO, env: [] },
+  { id: TAB, type: 'tab', label: 'Smart Market · RFID', disabled: false, info: INFO, env: [] },
   {
-    id: id('comment'), type: 'comment', z: TAB, name: 'Data dari bridge.mjs --nodered (lihat info tab)',
+    id: id('comment'), type: 'comment', z: TAB, name: 'Data dari MQTT dan bridge.mjs --nodered (lihat info tab)',
     info: INFO, x: 230, y: 20, wires: [],
   },
   {
@@ -305,7 +317,7 @@ const nodes = [
     id: id('watchdog'), type: 'function', z: TAB, name: 'Cek data masuk', func: WATCHDOG, outputs: 1,
     timeout: 0, noerr: 0, initialize: '', finalize: '', libs: [], x: 400, y: 600, wires: [[id('t-koneksi')]],
   },
-  text('t-koneksi', G.status, 1, 'Bridge', 760, 600),
+  text('t-koneksi', G.status, 1, 'Data masuk', 760, 600),
   {
     id: id('btn-reset'), type: 'ui-button', z: TAB, group: G.troli, name: '', label: 'Reset troli & log',
     order: 3, width: 0, height: 0, emulateClick: false, tooltip: 'Hanya mengosongkan tampilan Node-RED',

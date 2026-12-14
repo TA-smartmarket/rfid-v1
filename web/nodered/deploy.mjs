@@ -55,4 +55,5 @@ const res = await fetch(`${NR_URL}/flows`, {
 });
 console.log(`Deploy: HTTP ${res.status} ${await res.text()}`);
 if (!res.ok) process.exit(1);
-console.log(`Dashboard: ${NR_URL}/dashboard/sensor`);
+const page = flow.find((n) => n.type === 'ui-page');
+console.log(`Dashboard: ${NR_URL}/dashboard${page?.path ?? ''}`);

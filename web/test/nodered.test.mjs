@@ -351,7 +351,39 @@ test('flow MQTT: event, log [SENSOR], status diubah ke item; duplikat boot_id+se
   assert.equal(off.sumber.payload, 'mqtt');
   const broker = flowNodes.find((n) => n.type === 'mqtt-broker');
   assert.ok(broker && broker.usetls && broker.port === '8883' && !('credentials' in broker));
-  assert.equal(flowNodes.find((n) => n.type === 'mqtt in').topic, 'smartmarket/trolley/+/+');
+  // Tiga langganan terpisah: topik cmd (dapat berisi WIFI ADD dengan password hex) tidak ikut diterima.
+  const topics = flowNodes.filter((n) => n.type === 'mqtt in').map((n) => n.topic).sort();
+  assert.deepEqual(topics, ['smartmarket/trolley/+/event', 'smartmarket/trolley/+/log', 'smartmarket/trolley/+/status']);
+});
+
+test('flow: nama RFID di Node-RED; endpoint HTTP tetap (14 Des 2026)', () => {
+  assert.equal(flowNodes.find((n) => n.type === 'tab').label, 'Smart Market · RFID');
+  const page = flowNodes.find((n) => n.type === 'ui-page');
+  assert.equal(page.name, 'RFID + Load Cell');
+  assert.equal(page.path, '/rfid');
+  assert.equal(flowNodes.find((n) => n.type === 'http in').url, '/smart-market/sensor');
+});
+
+test('flow: HTTP dan MQTT bergantian tidak mengosongkan troli; boot_id baru mengosongkan troli', () => {
+  const context = {};
+  const adapt = nodeRedFunction('MQTT ke item', {});
+  const process = nodeRedFunction('Olah data sensor', context);
+  const ev = (boot, seq, event) => ({
+    device_id: 'TROLLEY_SENSOR_01', boot_id: boot, seq, uptime_ms: seq * 1000, event, uid: '04AB12CD',
+    weight_g: 85, delta_g: 85, match: 'scan_before', stable: true, calibrated: true, tared: true,
+    hx711_online: true, simulated: false, transport: 'mqtt',
+  });
+  const topic = (k) => `smartmarket/trolley/TROLLEY_SENSOR_01/${k}`;
+  process({ payload: { source: 'serial:COM5', items: [{ kind: 'payload', ts: 1, data: ev('B1', 1, 'ITEM_ADDED') }] } });
+  assert.equal(context.state.cart.length, 1);
+  process(adapt({ topic: topic('log'), payload: SENSOR }));
+  assert.equal(context.state.cart.length, 1, 'sumber mqtt sesudah serial (alat yang sama) tidak mengosongkan troli');
+  process({ payload: { source: 'serial:COM5', items: [{ kind: 'payload', ts: 2, data: ev('B1', 2, 'STATUS') }] } });
+  assert.equal(context.state.cart.length, 1);
+  const out = outputsByLabel('Olah data sensor', process(adapt({ topic: topic('event'), payload: JSON.stringify(ev('B2', 1, 'STATUS')) })));
+  assert.equal(context.state.cart.length, 0, 'ESP32 restart: daftar barang firmware hilang');
+  assert.deepEqual(out.troli.payload, []);
+  assert.ok(out.log.payload.some((r) => r.Event === 'ESP32 RESTART (boot_id baru, perlu TARE)'));
 });
 
 test('flow MQTT: log [SENSOR] sebelum TARE tetap diterima (berat null, raw ada)', () => {
