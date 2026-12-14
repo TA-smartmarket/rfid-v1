@@ -17,6 +17,7 @@ import {
   wifiAddCommand, wifiDelCommand, mqttUserCommand, mqttHostCommand, redactCommand, createNetState, applyNetLine,
 } from './net-config.js';
 import { WebSocketSource } from './sources/websocket.js';
+import { checkServerSession } from './server-session.js';
 import { eventsCsv, downloadText, stampForFile } from './export.js';
 
 const KEY = {
@@ -437,7 +438,18 @@ function saveSettings() {
 
 // ---------- Sumber data ----------
 let connectedText = '';
+// Dashboard daring (bridge.mjs --server): akun dan KELUAR tampil, akun broker hanya lewat kabel USB.
+let serverMode = false;
+function enterServerMode(user) {
+  serverMode = true;
+  $('accountUser').textContent = user;
+  $('accountBox').hidden = false;
+  $('brokerConfig').hidden = true;
+}
+
 function onStatus(state, detail) {
+  // WebSocket putus di mode server: mungkin sesi habis; /api/sesi 401 mengarahkan ke /login.
+  if (serverMode && state === 'connecting' && String(detail ?? '').startsWith('Terputus')) checkServerSession();
   panel.connection(state, Date.now());   // penanda putus/sambung untuk grafik dan sesi
   const label = { serial: 'serial', demo: 'demo', websocket: 'websocket' }[source?.name] ?? 'sumber';
   const text = state === 'connected' ? `${label} · online · ${detail}`
@@ -832,7 +844,14 @@ else if (params.get('ws')) {
     ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
     : ws;
   $('optWsUrl').value = settings.wsUrl;
-  startSource('websocket');
+  if (ws === 'auto') {
+    checkServerSession().then((s) => {
+      if (s.mode === 'server') enterServerMode(s.user);
+      if (s.mode !== 'login') startSource('websocket');
+    });
+  } else {
+    startSource('websocket');
+  }
 }
 
 // Untuk debug dari console browser.

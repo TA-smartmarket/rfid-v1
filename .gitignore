@@ -15,3 +15,5 @@ CLAUDE.smart-market-konteks.*.md
 logs/
 # Akun broker MQTT untuk bridge --mqtt (rahasia)
 web/tools/bridge/mqtt.local.json
+# Akun login dashboard daring (bridge --server): hash password dan kunci HMAC sesi (rahasia)
+web/tools/bridge/auth.local.json

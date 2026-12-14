@@ -4,8 +4,15 @@
 export const DEFAULT_MQTT_URL = 'mqtts://103-155-224-184.sslip.io:8883';
 export const TOPIC_PREFIX = 'smartmarket/trolley';
 export const SUBSCRIPTIONS = ['event', 'log', 'status'].map((k) => `${TOPIC_PREFIX}/+/${k}`);
-// Perintah konfigurasi jaringan tidak pernah dikirim lewat broker (firmware menolaknya).
+// Perintah konfigurasi jaringan (WIFI/MQTT/NET).
 export const NET_COMMAND_RE = /^(WIFI|MQTT)(\s|$)|^NET$/;
+
+// Perintah yang boleh diteruskan ke topik cmd (14 Des 2026, spec dashboard daring bagian 4): T, S, PING,
+// wizard C/X/massa, NET, WIFI LIST/ADD/DEL. MQTT HOST/USER, CAL <gram>, H, dan R tidak pernah lewat broker.
+// SSID 1-32 byte dan password maksimal 64 byte, dalam hex.
+const SERVER_COMMAND_RE = new RegExp('^(?:T|TARE|S|STATUS|PING|C|X|NET|WIFI LIST|' +
+  'WIFI ADD [0-9A-F]{2,64}(?: [0-9A-F]{0,128})?|WIFI DEL [0-9A-F]{2,64}|\\d{1,5}(?:\\.\\d{1,3})?)$');
+export const isServerCommand = (cmd) => SERVER_COMMAND_RE.test(cmd);
 
 export const commandTopic = (deviceId) => `${TOPIC_PREFIX}/${deviceId}/cmd`;
 

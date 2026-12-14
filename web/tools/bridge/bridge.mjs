@@ -6,6 +6,8 @@
 //   node bridge.mjs --demo                    simulator firmware (tanpa hardware)
 //   node bridge.mjs --mqtt                    baca broker MQTT tim (tanpa kabel); akun dari
 //                                             MQTT_USER/MQTT_PASS atau mqtt.local.json
+//   node bridge.mjs --mqtt --server           dashboard daring di server tim (di belakang Caddy),
+//                                             wajib login; akun dibuat dengan node akun.mjs <user>
 //   opsi: --baud 115200 --http 8787 --lan --allow-commands --nodered <url>
 //         --mqtt-url mqtts://host:8883 --device TROLLEY_SENSOR_01
 //
@@ -14,6 +16,8 @@
 // dimatikan kecuali --allow-commands, karena siapa pun di jaringan bisa mengirimnya.
 // --nodered https://host meneruskan data sensor ke flow Node-RED (lihat nodered.mjs).
 // Bridge menulis log mentah ke logs/serial/ dan menyediakan /api/log (Sesi Uji, laporan bug).
+// --server (14 Des 2026, spec 2026-12-14-dashboard-rfid-daring-design.md): hanya 127.0.0.1, semua halaman,
+// /api, dan /ws memerlukan sesi login; perintah dibatasi isServerCommand() (MQTT, CAL, H, R ditolak).
 
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
@@ -26,7 +30,8 @@ import { createStaticHandler } from '../static.mjs';
 import { createLogSink } from '../logsink.mjs';
 import { createLogApi } from '../log-api.mjs';
 import { redactCommand } from '../../js/net-config.js';
-import { DEFAULT_MQTT_URL, NET_COMMAND_RE, connectMqtt, mqttCredentials } from './mqtt-source.mjs';
+import { DEFAULT_MQTT_URL, NET_COMMAND_RE, connectMqtt, isServerCommand, mqttCredentials } from './mqtt-source.mjs';
+import { clientAddress, createAuthGate } from './auth.mjs';
 import { LineSplitter, parseLine } from '../../js/protocol.js';
 import { createNoderedForwarder, noderedUrl, toNoderedItem } from './nodered.mjs';
 
@@ -48,6 +53,7 @@ const { values: opt } = parseArgs({
     'allow-commands': { type: 'boolean', default: false },
     nodered: { type: 'string' },
     mqtt: { type: 'boolean', default: false },
+    server: { type: 'boolean', default: false },
     'mqtt-url': { type: 'string' },
     device: { type: 'string', default: 'TROLLEY_SENSOR_01' },
     help: { type: 'boolean', short: 'h', default: false },
@@ -55,7 +61,7 @@ const { values: opt } = parseArgs({
 });
 
 if (opt.help) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 13).join('\n').replace(/^\/\/ ?/gm, ''));
+  console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 15).join('\n').replace(/^\/\/ ?/gm, ''));
   process.exit(0);
 }
 
@@ -74,7 +80,25 @@ if (!opt.demo && !opt.port && !opt.mqtt) {
   process.exit(1);
 }
 
-const commandsAllowed = !opt.lan || opt['allow-commands'];
+// ---------- Mode server: dashboard daring dengan login ----------
+let gate = null;
+if (opt.server) {
+  if (!opt.mqtt) {
+    console.error('--server hanya bersama --mqtt (dashboard daring membaca broker).');
+    process.exit(1);
+  }
+  let account;
+  try {
+    account = JSON.parse(readFileSync(new URL('./auth.local.json', import.meta.url), 'utf8'));
+  } catch {
+    console.error('Akun dashboard belum ada. Buat dulu: node akun.mjs <user>');
+    process.exit(1);
+  }
+  gate = createAuthGate({ account });
+}
+
+// Mode server: semua klien sudah login, jadi perintah diizinkan (tetap dibatasi isServerCommand).
+const commandsAllowed = opt.server || !opt.lan || opt['allow-commands'];
 
 // ---------- Node-RED (opsional) ----------
 let nodered = null;
@@ -111,10 +135,18 @@ const logRaw = (dir, lines) => {
   }
 };
 const server = createServer(async (req, res) => {
+  if (gate && await gate.handle(req, res)) return;
   if (await logApi(req, res)) return;
   await serveStatic(req, res);
 });
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 });
+const wss = new WebSocketServer({
+  server, path: '/ws', maxPayload: 1024,
+  // Browser tidak dapat membaca status 401 WebSocket; dashboard memeriksa /api/sesi sendiri.
+  verifyClient: gate ? (info, done) => {
+    const r = gate.checkUpgrade(info.req);
+    done(r.ok, r.status);
+  } : undefined,
+});
 
 function broadcast(text) {
   for (const client of wss.clients) {
@@ -147,7 +179,8 @@ function onDeviceData(text) {
 let writeCommand = () => {};
 
 wss.on('connection', (ws, req) => {
-  const who = req.socket.remoteAddress;
+  // Di belakang Caddy alamat soket selalu loopback; alamat asli dari X-Forwarded-For.
+  const who = opt.server ? clientAddress(req) : req.socket.remoteAddress;
   console.log(`[ws] klien tersambung: ${who} (total ${wss.clients.size})`);
   // Replay agar klien baru bisa menyusun ulang isi keranjang. Penanda START/END
   // memberi tahu klien untuk mulai dari keranjang kosong (juga saat reconnect).
@@ -167,8 +200,12 @@ wss.on('connection', (ws, req) => {
       ws.send('[BRIDGE] Perintah tidak sah.\n');
       return;
     }
-    // Kredensial Wi-Fi/broker hanya boleh dikirim dari laptop yang memegang ESP32.
-    if (NET_COMMAND_RE.test(cmd) && !LOOPBACK.has(who)) {
+    if (opt.server && !isServerCommand(cmd)) {
+      ws.send('[BRIDGE] Perintah ini tidak tersedia di dashboard daring (MQTT, CAL <gram>, H, R hanya lewat kabel USB).\n');
+      return;
+    }
+    // Mode laptop: kredensial Wi-Fi/broker hanya boleh dikirim dari laptop yang memegang ESP32.
+    if (!opt.server && NET_COMMAND_RE.test(cmd) && !LOOPBACK.has(who)) {
       ws.send('[BRIDGE] Perintah WIFI/MQTT/NET hanya dari laptop ini.\n');
       return;
     }
@@ -197,8 +234,10 @@ if (opt.mqtt) {
   const url = opt['mqtt-url'] ?? creds.url ?? DEFAULT_MQTT_URL;
   const mq = await connectMqtt({ url, user: creds.user, pass: creds.pass, onLine: (line) => onDeviceData(`${line}\n`) });
   writeCommand = (cmd) => {
-    if (NET_COMMAND_RE.test(cmd)) {
-      broadcast('[BRIDGE] Perintah WIFI/MQTT/NET hanya lewat Serial (kabel USB ke ESP32).\n');
+    // Sejak 14 Des 2026 firmware menerima wizard dan WIFI/NET dari topik cmd; MQTT, CAL, H, R tidak.
+    if (!isServerCommand(cmd)) {
+      broadcast('[BRIDGE] Lewat broker hanya T, S, PING, C, X, massa, NET, dan WIFI LIST/ADD/DEL; ' +
+        'perintah lain lewat kabel USB.\n');
       return;
     }
     mq.publishCommand(opt.device, cmd);
@@ -242,10 +281,12 @@ if (opt.mqtt) {
 }
 
 // ---------- Mulai ----------
-const host = opt.lan ? '0.0.0.0' : '127.0.0.1';
+// Mode server selalu 127.0.0.1: akses dari luar hanya lewat Caddy (HTTPS).
+const host = opt.lan && !opt.server ? '0.0.0.0' : '127.0.0.1';
 const httpPort = Number(opt.http);
 server.listen(httpPort, host, () => {
   console.log(`Dashboard: http://localhost:${httpPort}/?ws=auto`);
+  if (opt.server) console.log('Mode server: login wajib; buka lewat Caddy, misalnya https://rfid.103-155-224-184.sslip.io/?ws=auto');
   if (opt.lan) {
     for (const list of Object.values(networkInterfaces())) {
       for (const a of list ?? []) {
