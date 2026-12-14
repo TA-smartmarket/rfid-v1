@@ -18,7 +18,7 @@ Dibuat 14 Desember 2026 dari sesi brainstorming. Status: disetujui pemilik 14 De
 | D4 | Akses dilindungi halaman login sendiri bergaya Monolith (username dan password) |
 | D5 | Alamat: subdomain `rfid.` → `https://rfid.103-155-224-184.sslip.io` |
 | D6 | Nama di Node-RED: tab `Smart Market · RFID`, halaman `RFID + Load Cell` di `/rfid` (`/dashboard/rfid`). Endpoint HTTP `POST /smart-market/sensor` tidak berubah |
-| D7 | Wi-Fi dapat diatur dari ponsel: `NET`, `WIFI LIST`, `WIFI ADD`, `WIFI DEL` (kecuali jaringan yang sedang dipakai). `MQTT HOST` dan `MQTT USER` tetap hanya dari Serial lokal |
+| D7 | Wi-Fi dapat diatur dari ponsel: `NET`, `WIFI LIST`, `WIFI ADD`, `WIFI DEL` (`ADD` dan `DEL` tidak berlaku untuk jaringan yang sedang dipakai). `MQTT HOST` dan `MQTT USER` tetap hanya dari Serial lokal |
 | D8 | Mode laptop (`--port`, `--demo`, `--mqtt` tanpa `--server`, Web Serial) tidak berubah: tanpa login dan tetap berjalan tanpa internet |
 
 ### Alternatif yang dipertimbangkan
@@ -67,7 +67,8 @@ Bridge di server memakai kode yang sama dengan bridge di laptop: menyajikan `ind
 ## 6. Firmware
 
 - `handleCommand(command, fromServer=true)` di `src/main.cpp` menerima juga `C` (mulai wizard), `X` (batal), dan angka massa pada langkah 3 wizard, dengan aturan yang sama dengan Serial. `CAL <gram>`, `H`, `R`, dan `RX` tetap hanya dari Serial.
-- `netHandleCommand(command, fromServer=true)` di `src/net.cpp` menerima `NET`, `WIFI LIST`, `WIFI ADD`, dan `WIFI DEL`. `WIFI DEL` untuk SSID yang sedang tersambung ditolak dengan log. `MQTT USER` dan `MQTT HOST` dari jaringan ditolak dengan log.
+- `netHandleCommand(command, fromServer=true)` di `src/net.cpp` menerima `NET`, `WIFI LIST`, `WIFI ADD`, dan `WIFI DEL`. `WIFI ADD` dan `WIFI DEL` untuk SSID yang sedang tersambung ditolak dengan log, karena mengubah password jaringan aktif dari jarak jauh dapat memutus satu-satunya jalur ke ESP32. `MQTT USER` dan `MQTT HOST` dari jaringan ditolak dengan log.
+- **Cadangan jaringan saat gagal menyambung** (temuan 14 Desember 2026 saat menyusun spec ini). Sebelumnya `netServiceWifi()` selalu memilih jaringan tersimpan dengan sinyal terkuat dan mengulangi jaringan itu walau gagal (password salah). Jaringan baru yang lebih kuat tetapi salah password membuat ESP32 tidak pernah kembali ke jaringan lain. Perbaikan: jaringan yang gagal menyambung dilewati selama 60 detik (`NET_WIFI_FAIL_COOLDOWN_MS`) sehingga jaringan tersimpan berikutnya dicoba. Bila semua kandidat sedang dilewati, yang terkuat tetap dicoba. Daftar penanda gagal dikosongkan saat daftar jaringan berubah dan saat berhasil tersambung.
 - Log `[MQTT] Perintah dari topik cmd: ...` menyensor argumen `WIFI` dan `MQTT` (yang dicetak hanya dua kata pertama), karena `logLine()` juga mem-publish ke topik `log`.
 - Umpan balik wizard yang sekarang hanya ke Serial (massa tidak valid, tidak ada wizard, wizard sedang berjalan, massa diminta pada langkah 3) dicetak lewat `logLine()` agar terlihat di ponsel. Langkah wizard di dashboard tetap digerakkan event `CAL_STARTED`, `CAL_ZERO_OK`, `CAL_LOAD_OK`, `CALIBRATION_OK`, dan `CAL_ABORTED`.
 - Format payload JSON tidak berubah.
@@ -98,14 +99,15 @@ Perubahan pada server bersama hanya satu subdomain dan satu proses pm2.
 | Lingkup | Cara | Tingkat |
 | --- | --- | --- |
 | Hash dan verifikasi password, tanda tangan cookie (kedaluwarsa, diubah), pembatas login, `X-Forwarded-For`, kebijakan perintah mode server, redirect dan 401 tanpa sesi, handshake WebSocket | Unit test `node --test` | Lulus unit test |
-| `C`, `X`, massa, `NET`, `WIFI LIST/ADD/DEL` dari `cmd` diterima; `WIFI DEL` jaringan aktif, `MQTT ...`, `CAL` dari `cmd` ditolak; log `cmd` tersensor | Tes host firmware | Lulus tes host-mock |
+| `C`, `X`, massa, `NET`, `WIFI LIST/ADD/DEL` dari `cmd` diterima; `WIFI ADD/DEL` jaringan aktif, `MQTT ...`, `CAL` dari `cmd` ditolak; log `cmd` tersensor; jaringan gagal dilewati lalu jaringan lain dicoba | Tes host firmware | Lulus tes host-mock |
 | Halaman login dan dashboard di server, cookie ikut pada WSS lewat Caddy | curl dan Chrome headless ke `rfid.` | Diuji di server |
 | Kalibrasi dan tambah Wi-Fi dari ponsel dengan ESP32 fisik | Dilakukan pemilik | Belum diuji sampai pemilik mengujinya |
 
 ## 11. Risiko dan batasan
 
 - Akun broker dipakai bersama tim. Pemegang akun itu dapat mengirim perintah kalibrasi dan Wi-Fi, dan dapat membaca isi topik `cmd`, termasuk password Wi-Fi dalam bentuk hex. Hex bukan enkripsi.
-- `WIFI ADD` dengan password salah tidak memutus ESP32, karena jaringan yang sedang dipakai tetap tersimpan. `WIFI DEL` untuk jaringan lain diizinkan; bila jaringan aktif kemudian hilang dan jaringan lain tidak tersedia, ESP32 offline dan perlu USB.
+- `WIFI ADD` memutus Wi-Fi sebentar (firmware memindai ulang). Dengan cadangan jaringan di bagian 6, jaringan baru yang salah password dilewati dan ESP32 kembali ke jaringan sebelumnya dalam sekitar 15–30 detik (batas menyambung 15 detik ditambah pindai). Perilaku ini lulus tes host, tetapi belum diuji di alat.
+- `WIFI DEL` untuk jaringan lain diizinkan; bila jaringan aktif kemudian hilang dan jaringan lain tidak tersedia, ESP32 offline dan perlu USB.
 - Satu akun dashboard tanpa peran. Sesi tidak dapat dicabut satu per satu; mengganti password mencabut semuanya.
 - Pembatas login di memori, sehingga restart bridge mengosongkannya.
 - Bridge server membaca satu perangkat (`--device`, bawaan `TROLLEY_SENSOR_01`).
