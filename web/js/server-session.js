@@ -3,6 +3,8 @@
 //   200 { mode: 'server', user }  -> mode server (tombol KELUAR tampil, form broker disembunyikan)
 //   401                           -> pindah ke /login?next=<halaman ini>
 //   lainnya (404 dari serve.mjs atau bridge mode laptop, atau gagal) -> mode laptop
+export const sameHostWsUrl = (loc = globalThis.location) => `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${loc.host}/ws`;
+
 export async function checkServerSession({ fetchImpl = globalThis.fetch, loc = globalThis.location } = {}) {
   let res;
   try {

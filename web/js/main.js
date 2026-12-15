@@ -18,7 +18,7 @@ import {
   netFeedback, netStatusRows, secretWarning,
 } from './net-config.js';
 import { WebSocketSource } from './sources/websocket.js';
-import { checkServerSession } from './server-session.js';
+import { checkServerSession, sameHostWsUrl } from './server-session.js';
 import { eventsCsv, downloadText, stampForFile } from './export.js';
 
 const KEY = {
@@ -447,6 +447,9 @@ function enterServerMode(user) {
   $('accountUser').textContent = user;
   $('accountBox').hidden = false;
   $('brokerConfig').hidden = true;
+  // Alamat tersimpan (bawaan ws://localhost) menunjuk ke perangkat pembuka, misalnya ponsel, bukan ke server.
+  settings.wsUrl = sameHostWsUrl();
+  $('optWsUrl').value = settings.wsUrl;
 }
 
 function onStatus(state, detail) {
@@ -527,6 +530,10 @@ $('btnSerial').addEventListener('click', () => {
 });
 $('btnDemo').addEventListener('click', () => startSource('demo'));
 $('btnWs').addEventListener('click', () => {
+  if (serverMode) {
+    startSource('websocket');
+    return;
+  }
   const url = prompt('URL WebSocket ESP utama / bridge:', settings.wsUrl);
   if (!url) return;
   settings.wsUrl = url.trim();
@@ -886,9 +893,7 @@ if (params.has('demo')) startSource('demo');
 else if (params.get('ws')) {
   // ?ws=auto: halaman disajikan oleh tools/bridge, WebSocket di host yang sama.
   const ws = params.get('ws');
-  settings.wsUrl = ws === 'auto'
-    ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
-    : ws;
+  settings.wsUrl = ws === 'auto' ? sameHostWsUrl() : ws;
   $('optWsUrl').value = settings.wsUrl;
   if (ws === 'auto') {
     checkServerSession().then((s) => {
@@ -898,6 +903,13 @@ else if (params.get('ws')) {
   } else {
     startSource('websocket');
   }
+} else {
+  // Dashboard daring dibuka tanpa ?ws=auto (misalnya tepat sesudah login): tetap sambungkan sendiri.
+  checkServerSession().then((s) => {
+    if (s.mode !== 'server') return;
+    enterServerMode(s.user);
+    if (!source) startSource('websocket');
+  });
 }
 
 // Untuk debug dari console browser.

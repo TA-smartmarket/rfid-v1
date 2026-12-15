@@ -8,7 +8,7 @@ import { formatClock, formatAgo, escapeHtml } from '../format.js';
 import { SerialSource, serialSupported } from '../sources/serial.js';
 import { DemoSource, DEMO_PRODUCTS } from '../sources/demo.js';
 import { WebSocketSource } from '../sources/websocket.js';
-import { checkServerSession } from '../server-session.js';
+import { checkServerSession, sameHostWsUrl } from '../server-session.js';
 import { redactCommand } from '../net-config.js';
 import { describeMark, chipStates, formatSignedG } from './status-view.js';
 import { createSensorPanel } from './sensor-panel.js';
@@ -304,10 +304,17 @@ if (params.has('demo')) {
 } else if (params.get('ws')) {
   // ?ws=auto: halaman disajikan bridge, WebSocket di host yang sama.
   const ws = params.get('ws');
-  wsUrl = ws === 'auto' ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws` : ws;
+  wsUrl = ws === 'auto' ? sameHostWsUrl() : ws;
   // Dashboard daring: tanpa sesi login, /api/sesi mengarahkan ke /login (halaman ini tanpa tombol KELUAR).
   if (ws === 'auto') checkServerSession().then((s) => { if (s.mode !== 'login') startSource('websocket'); });
   else startSource('websocket');
+} else {
+  // Dashboard daring dibuka tanpa ?ws=auto: tetap sambungkan sendiri.
+  checkServerSession().then((s) => {
+    if (s.mode !== 'server' || source) return;
+    wsUrl = sameHostWsUrl();
+    startSource('websocket');
+  });
 }
 
 // Untuk debug dan uji dari console browser.
