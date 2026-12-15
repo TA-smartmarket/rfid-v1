@@ -15,7 +15,7 @@ import { SerialSource, serialSupported } from './sources/serial.js';
 import { DemoSource, DEMO_PRODUCTS } from './sources/demo.js';
 import {
   wifiAddCommand, wifiDelCommand, mqttUserCommand, mqttHostCommand, redactCommand, createNetState, applyNetLine,
-  netFeedback, secretWarning,
+  netFeedback, netStatusRows, secretWarning,
 } from './net-config.js';
 import { WebSocketSource } from './sources/websocket.js';
 import { checkServerSession } from './server-session.js';
@@ -224,7 +224,7 @@ function handleLine(line) {
   calPanel.line(r, now);
   if (r.kind === 'log') showNetFeedback(netFeedback(line));
   if (r.kind === 'log' && applyNetLine(netState, line)) {
-    renderNetList();
+    renderNet();
     dirty = true;
   }
 
@@ -344,7 +344,7 @@ function trolleyViewModel(t, now) {
     const w = netState.wifi;
     chips.push(chip(w.connected ? `wifi ${w.rssi} dBm` : 'wifi putus', w.connected ? 'ok' : 'warn', w.ssid ? `Wi-Fi ${w.ssid} · IP ${w.ip}` : 'Wi-Fi ESP32'));
     const mq = netState.mqtt;
-    const mqText = { up: 'mqtt ✓', down: 'mqtt putus', refused: 'mqtt ditolak broker', unset: 'mqtt belum diisi' }[mq.state] ?? 'mqtt';
+    const mqText = { up: 'mqtt ✓', connecting: 'mqtt menyambung', down: 'mqtt putus', refused: 'mqtt ditolak broker', unset: 'mqtt belum diisi' }[mq.state] ?? 'mqtt';
     chips.push(chip(mq.queue ? `${mqText} · antrean ${mq.queue}` : mqText, mq.state === 'up' ? 'ok' : mq.state === 'refused' ? 'bad' : mq.state === 'unknown' ? '' : 'warn', 'Broker MQTT tim'));
   }
 
@@ -490,6 +490,8 @@ function showNotice(title, text) {
 
 async function startSource(kind) {
   await stopSource();
+  Object.assign(netState, createNetState());   // Status jaringan sumber lama (misalnya demo) tidak berlaku.
+  renderNet();
   try {
     if (kind === 'serial') {
       source = new SerialSource({ onData, onStatus, avoidReset: settings.avoidReset });
@@ -730,7 +732,9 @@ $('importFile').addEventListener('change', async (e) => {
 });
 
 // ---------- Wi-Fi dan broker ESP32 (perintah WIFI/MQTT/NET, argumen hex) ----------
-function renderNetList() {
+function renderNet() {
+  $('netStatus').innerHTML = netStatusRows(netState).map((r) =>
+    `<div><dt>${r.label}</dt><dd>${escapeHtml(r.value)}</dd><dd class="net-result" data-tone="${r.tone}">${r.text}</dd></div>`).join('');
   $('netList').innerHTML = netState.networks.map((s) =>
     `<li><span>${escapeHtml(s)}</span><button class="btn sm" type="button" data-ssid="${escapeHtml(s)}">Hapus</button></li>`).join('') ||
     '<li class="hint">daftar jaringan belum dibaca · klik cek koneksi</li>';
@@ -798,7 +802,7 @@ $('netList').addEventListener('click', (e) => {
 });
 $('btnMqttSave').addEventListener('click', () => saveNetForm('mqtt', mqttUserCommand($('mqttUser').value.trim(), $('mqttPass').value)));
 $('btnMqttHost').addEventListener('click', () => sendNetCommand(mqttHostCommand($('mqttHost').value.trim(), $('mqttPort').value)));
-renderNetList();
+renderNet();
 
 // ---------- Pengaturan ----------
 $('optAvoidReset').checked = settings.avoidReset;

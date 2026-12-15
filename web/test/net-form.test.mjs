@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyNetLine, createNetState, netFeedback, secretWarning } from '../js/net-config.js';
+import { applyNetLine, createNetState, netFeedback, netStatusRows, secretWarning } from '../js/net-config.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
@@ -53,4 +53,27 @@ test('form jaringan: label kedua password berbeda, dapat dilihat, dan ada tempat
   for (const text of ['PASSWORD WI-FI', 'PASSWORD BROKER', 'Simpan Wi-Fi', 'Simpan akun broker']) assert.ok(html.includes(text), text);
   for (const id of ['netPass', 'mqttPass']) assert.ok(html.includes(`data-reveal="${id}"`), id);
   for (const id of ['wifiResult', 'mqttResult']) assert.ok(html.includes(`id="${id}"`), id);
+});
+
+test('form jaringan: ringkasan membedakan hotspot dan user broker', () => {
+  const s = createNetState();
+  const view = () => netStatusRows(s).map((r) => `${r.value} ${r.text}`);
+  assert.deepEqual(view(), ['— BELUM DICEK', '— BELUM DICEK']);
+  // Urutan baris dari logs/serial/2026-12-15/094458_serial.log.
+  applyNetLine(s, '[WIFI] Terhubung "HP" IP 172.20.10.2 RSSI -43 dBm');
+  applyNetLine(s, '[MQTT] Menyambung ke 103-155-224-184.sslip.io:8883 sebagai "akun"');
+  assert.deepEqual(view(), ['HP TERHUBUNG', 'akun MENUNGGU BROKER']);
+  applyNetLine(s, '[MQTT] Terhubung ke 103-155-224-184.sslip.io:8883');
+  assert.deepEqual(view(), ['HP TERHUBUNG', 'akun TERHUBUNG']);
+  // Akun diganti: status lama tidak boleh menempel pada user baru.
+  applyNetLine(s, '[MQTT] Akun disimpan: user "lain"');
+  assert.deepEqual(view(), ['HP TERHUBUNG', 'lain MENUNGGU BROKER']);
+  applyNetLine(s, 'E (866210) MQTT_CLIENT: MQTT connect failed');
+  assert.deepEqual(view(), ['HP TERHUBUNG', 'lain DITOLAK BROKER']);
+  applyNetLine(s, '[MQTT] Status: terhubung; host x:8883; user "akun"; antrean 0');
+  applyNetLine(s, '[WIFI] Putus dari "HP"');
+  assert.deepEqual(view(), ['— PUTUS', 'akun PUTUS']);
+  applyNetLine(s, '[MQTT] Status: akun broker belum diisi; host x:8883');
+  assert.deepEqual(view(), ['— PUTUS', '— BELUM DIISI']);
+  assert.match(netFeedback('[WIFI] Terhubung "HP" IP 172.20.10.2 RSSI -43 dBm').text, /^WI-FI TERHUBUNG/);
 });
