@@ -72,8 +72,35 @@ test('form jaringan: ringkasan membedakan hotspot dan user broker', () => {
   assert.deepEqual(view(), ['HP TERHUBUNG', 'lain DITOLAK BROKER']);
   applyNetLine(s, '[MQTT] Status: terhubung; host x:8883; user "akun"; antrean 0');
   applyNetLine(s, '[WIFI] Putus dari "HP"');
-  assert.deepEqual(view(), ['— PUTUS', 'akun PUTUS']);
+  assert.deepEqual(view(), ['— PUTUS', 'akun MENUNGGU WI-FI']);
   applyNetLine(s, '[MQTT] Status: akun broker belum diisi; host x:8883');
   assert.deepEqual(view(), ['— PUTUS', '— BELUM DIISI']);
   assert.match(netFeedback('[WIFI] Terhubung "HP" IP 172.20.10.2 RSSI -43 dBm').text, /^WI-FI TERHUBUNG/);
+});
+
+test('form jaringan: hotspot tidak kelihatan ditunjuk sebagai penyebab, bukan akun broker', () => {
+  // Urutan baris dari logs/serial/2026-12-15/095629_serial.log.
+  const s = createNetState();
+  const view = () => netStatusRows(s).map((r) => `${r.value} ${r.text}`);
+  const missing = '[WIFI] Jaringan tersimpan tidak ditemukan; coba lagi tiap 10 detik';
+  applyNetLine(s, missing);
+  assert.equal(view()[0], '— HOTSPOT TIDAK KELIHATAN');
+  applyNetLine(s, '[WIFI] Disimpan "HP" (1/3); menyambung ulang');
+  assert.equal(view()[0], 'HP MENCARI HOTSPOT');
+  applyNetLine(s, missing);
+  applyNetLine(s, '[MQTT] Akun disimpan: user "akun"');
+  assert.deepEqual(view(), ['HP HOTSPOT TIDAK KELIHATAN', 'akun MENUNGGU WI-FI']);
+  applyNetLine(s, '[WIFI] Status: tidak terhubung; 1/3 jaringan tersimpan');
+  applyNetLine(s, '[MQTT] Status: putus; host x:8883; user "akun"; antrean 0');
+  assert.deepEqual(view(), ['HP HOTSPOT TIDAK KELIHATAN', 'akun MENUNGGU WI-FI']);
+  applyNetLine(s, '[WIFI] Menyambung "HP" (RSSI -18 dBm)');
+  assert.equal(view()[0], 'HP MENYAMBUNG');
+  applyNetLine(s, '[WIFI] Terhubung "HP" IP 172.20.10.2 RSSI -16 dBm');
+  applyNetLine(s, '[MQTT] Menyambung ke x:8883 sebagai "akun"');
+  assert.deepEqual(view(), ['HP TERHUBUNG', 'akun MENUNGGU BROKER']);
+  applyNetLine(s, '[MQTT] Terhubung ke x:8883');
+  assert.deepEqual(view(), ['HP TERHUBUNG', 'akun TERHUBUNG']);
+  applyNetLine(s, '[WIFI] Gagal menyambung "HP" (password salah atau sinyal lemah)');
+  assert.deepEqual(view(), ['HP GAGAL MENYAMBUNG', 'akun MENUNGGU WI-FI']);
+  assert.match(netFeedback(missing).text, /TIDAK PERLU SIMPAN ULANG/);
 });

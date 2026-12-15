@@ -76,7 +76,7 @@ const FEEDBACK = [
   [/^\[WIFI\] Menyambung "(.*)" \(/, 'wifi', 'wait', (m) => `MENYAMBUNG KE WI-FI "${m[1]}"…`],
   [/^\[WIFI\] Terhubung "(.*)" IP/, 'wifi', 'ok', (m) => `WI-FI TERHUBUNG KE "${m[1]}"`],
   [/^\[WIFI\] Gagal menyambung "(.*)" \(/, 'wifi', 'bad', (m) => `GAGAL KE WI-FI "${m[1]}" · PASSWORD SALAH ATAU SINYAL LEMAH`],
-  [/^\[WIFI\] Jaringan tersimpan tidak ditemukan/, 'wifi', 'warn', () => 'JARINGAN TIDAK KELIHATAN · NYALAKAN HOTSPOT 2,4 GHZ'],
+  [/^\[WIFI\] Jaringan tersimpan tidak ditemukan/, 'wifi', 'warn', () => 'HOTSPOT TIDAK KELIHATAN · BUKA LAYAR HOTSPOT DI HP (2,4 GHZ) · TIDAK PERLU SIMPAN ULANG, ESP32 MENCARI TIAP 10 DETIK'],
   [/^\[WIFI\] (Ditolak.*)/, 'wifi', 'bad', (m) => m[1]],
 ];
 export function netFeedback(line) {
@@ -95,22 +95,30 @@ export function secretWarning(secret) {
   return null;
 }
 
-// wifi.connected null = belum ada laporan dari ESP32. brokerUser = akun broker yang tersimpan di ESP32.
+const wifiOff = () => ({ connected: false, ssid: null, ip: null, rssi: null });
+
+// wifiPhase: tahap terakhir menurut log (kunci WIFI_STATUS). brokerUser: akun broker yang tersimpan di ESP32.
 export function createNetState() {
-  return { wifi: { connected: null, ssid: null, ip: null, rssi: null }, mqtt: { state: 'unknown', queue: 0 }, brokerUser: null, networks: [] };
+  return { wifi: wifiOff(), wifiPhase: 'unknown', mqtt: { state: 'unknown', queue: 0 }, brokerUser: null, networks: [] };
 }
 
 // Dua baris ringkasan di Pengaturan. Hotspot dan akun broker ditampilkan berdampingan karena
 // nama hotspot pernah dikira sebagai user broker (15 Des 2026).
+const WIFI_STATUS = {
+  unknown: ['', 'BELUM DICEK'], searching: ['wait', 'MENCARI HOTSPOT'], connecting: ['wait', 'MENYAMBUNG'], up: ['ok', 'TERHUBUNG'],
+  down: ['warn', 'PUTUS'], missing: ['bad', 'HOTSPOT TIDAK KELIHATAN'], failed: ['bad', 'GAGAL MENYAMBUNG'],
+};
 const MQTT_STATUS = {
   unknown: ['', 'BELUM DICEK'], connecting: ['wait', 'MENUNGGU BROKER'], up: ['ok', 'TERHUBUNG'],
   down: ['warn', 'PUTUS'], refused: ['bad', 'DITOLAK BROKER'], unset: ['warn', 'BELUM DIISI'],
 };
-export function netStatusRows({ wifi, mqtt, brokerUser }) {
-  const [wifiTone, wifiText] = wifi.connected === null ? ['', 'BELUM DICEK'] : wifi.connected ? ['ok', 'TERHUBUNG'] : ['warn', 'PUTUS'];
-  const [mqttTone, mqttText] = MQTT_STATUS[mqtt.state];
+export function netStatusRows({ wifi, wifiPhase, mqtt, brokerUser, networks }) {
+  const [wifiTone, wifiText] = WIFI_STATUS[wifiPhase];
+  // Tanpa Wi-Fi, broker belum dapat dihubungi: yang perlu dibereskan hotspot, bukan akun broker.
+  const blocked = !['unknown', 'up'].includes(wifiPhase) && ['connecting', 'down'].includes(mqtt.state);
+  const [mqttTone, mqttText] = blocked ? ['wait', 'MENUNGGU WI-FI'] : MQTT_STATUS[mqtt.state];
   return [
-    { label: 'WI-FI (HOTSPOT)', value: wifi.ssid ?? '—', tone: wifiTone, text: wifiText },
+    { label: 'WI-FI (HOTSPOT)', value: wifi.ssid ?? (networks.join(', ') || '—'), tone: wifiTone, text: wifiText },
     { label: 'BROKER MQTT (USER)', value: brokerUser ?? '—', tone: mqttTone, text: mqttText },
   ];
 }
@@ -121,16 +129,21 @@ export function applyNetLine(state, line) {
   if ((m = /^\[MQTT\] .*?(?:user|sebagai) "(.*)"/.exec(line))) state.brokerUser = m[1];
   if ((m = /^\[WIFI\] Terhubung "(.*)" IP (\S+) RSSI (-?\d+) dBm/.exec(line))) {
     state.wifi = { connected: true, ssid: m[1], ip: m[2], rssi: Number(m[3]) };
-  } else if (/^\[WIFI\] (Putus|Status: tidak terhubung|Gagal menyambung)/.test(line)) {
-    state.wifi = { connected: false, ssid: null, ip: null, rssi: null };
+    state.wifiPhase = 'up';
+  } else if ((m = /^\[WIFI\] (Putus|Status: tidak terhubung|Gagal menyambung|Jaringan tersimpan tidak ditemukan|Menyambung|Disimpan "(.*)" \()/.exec(line))) {
+    const phase = { Putus: 'down', 'Gagal menyambung': 'failed', 'Jaringan tersimpan tidak ditemukan': 'missing', Menyambung: 'connecting' }[m[1]];
+    // "Status: tidak terhubung" (jawaban NET) tidak memuat penyebab, jadi penyebab terakhir dipertahankan.
+    if (m[2] !== undefined) state.wifiPhase = 'searching';
+    else if (phase) state.wifiPhase = phase;
+    else if (['unknown', 'up'].includes(state.wifiPhase)) state.wifiPhase = 'down';
+    if (m[2] !== undefined && !state.networks.includes(m[2])) state.networks.push(m[2]);
+    state.wifi = wifiOff();
     if (state.mqtt.state === 'up') state.mqtt.state = 'down';
   } else if ((m = /^\[WIFI\] Tersimpan (\d+)\/\d+ jaringan/.exec(line))) {
     state.networks = [];
   } else if ((m = /^\[WIFI\] Jaringan \d+ hex=([0-9A-F]+) /.exec(line))) {
     const ssid = fromHex(m[1]);
     if (ssid !== null && !state.networks.includes(ssid)) state.networks.push(ssid);
-  } else if ((m = /^\[WIFI\] Disimpan "(.*)" \(/.exec(line))) {
-    if (!state.networks.includes(m[1])) state.networks.push(m[1]);
   } else if ((m = /^\[WIFI\] Dihapus "(.*)" \(/.exec(line))) {
     state.networks = state.networks.filter((s) => s !== m[1]);
   } else if (/^\[MQTT\] Terhubung/.test(line) || /^\[MQTT\] Status: terhubung/.test(line)) {
