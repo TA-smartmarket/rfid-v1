@@ -136,4 +136,4 @@ Keputusan baru: K-14 sampai K-17 di [`keputusan.md`](keputusan.md). Spec: `docs/
 - Form Wi-Fi dan akun broker di Pengaturan: label kedua password dibedakan, tombol LIHAT, hasil simpan di bawah tombol, password baru dikosongkan setelah ESP32 tersambung, serta konfirmasi untuk password yang diapit tanda kutip/spasi dan password Wi-Fi kosong (yang menimpa password lama). Chip `mqtt ditolak broker` ditambahkan.
 - Verifikasi: 49 skenario host, 255 unit test web, `pio run`, dan Chrome headless mode demo. Belum diuji di hardware.
 
-**Uji di alat** (jurnal 3.5): broker masih menolak akun yang tersimpan di ESP32 (no. 1).
+**Uji di alat** (jurnal 3.5): akun broker ESP32 sempat tetap ditolak (no. 1), lalu tersambung lagi pukul 09:46 setelah diisi lewat form baru; `NET` dari topik `cmd` dijawab ESP32 (no. 2).
