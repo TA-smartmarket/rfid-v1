@@ -20,7 +20,7 @@ scenarios = ["startup", "restart", "rfid_offline", "rfid_health", "rfid_invalid"
              "match_tolerance", "wait_tag_scan", "wait_tag_other_uid", "wait_tag_timeout",
              "wait_tag_weight_change", "wait_tag_guards",
              "loose_load", "readd_after_confirm", "empty_sweep",
-             "net_unconfigured", "net_config", "net_connect", "net_offline_queue", "net_cmd", "net_wifi_fallback"]
+             "net_unconfigured", "net_config", "net_connect", "net_offline_queue", "net_cmd", "net_wifi_fallback", "net_refused"]
 with tempfile.TemporaryDirectory(prefix="rfid-tests-") as temporary:
     build = Path(temporary)
     for name in ["Arduino.h", "SPI.h", "MFRC522.h", "HX711.h", "Preferences.h", "WiFi.h", "mqtt_client.h"]:

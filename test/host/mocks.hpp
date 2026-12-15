@@ -159,7 +159,17 @@ struct esp_mqtt_client_config_t {
   int lwt_qos, lwt_retain, keepalive, reconnect_timeout_ms;
   esp_err_t (*crt_bundle_attach)(void *);
 };
+enum esp_mqtt_error_type_t { MQTT_ERROR_TYPE_NONE = 0, MQTT_ERROR_TYPE_TCP_TRANSPORT, MQTT_ERROR_TYPE_CONNECTION_REFUSED };
+enum esp_mqtt_connect_return_code_t {
+  MQTT_CONNECTION_ACCEPTED = 0, MQTT_CONNECTION_REFUSE_PROTOCOL, MQTT_CONNECTION_REFUSE_ID_REJECTED,
+  MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE, MQTT_CONNECTION_REFUSE_BAD_USERNAME, MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED
+};
+struct esp_mqtt_error_codes_t {
+  esp_mqtt_error_type_t error_type;
+  esp_mqtt_connect_return_code_t connect_return_code;
+};
 struct esp_mqtt_event_t {
+  esp_mqtt_error_codes_t *error_handle;
   esp_mqtt_event_id_t event_id; esp_mqtt_client_handle_t client;
   char *data; int data_len; char *topic; int topic_len; int msg_id;
 };

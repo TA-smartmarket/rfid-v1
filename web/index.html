@@ -277,19 +277,27 @@
           <div class="net-config" id="netConfig">
             <p class="kicker">WI-FI ESP32</p>
             <p class="hint">dikirim ke esp32 lewat serial atau topik mqtt cmd (disimpan di nvs, maksimal 3) · jaringan yang sedang dipakai hanya bisa diubah lewat serial · password tidak ditampilkan ulang dan disensor di log</p>
-            <label class="field"><span class="label">SSID</span><input class="input" id="netSsid" maxlength="32" spellcheck="false" autocomplete="off"></label>
-            <label class="field"><span class="label">PASSWORD</span><input class="input" id="netPass" type="password" maxlength="64" autocomplete="new-password"></label>
+            <label class="field"><span class="label">SSID (NAMA WI-FI)</span><input class="input" id="netSsid" maxlength="32" spellcheck="false" autocomplete="off"></label>
+            <div class="field">
+              <label class="label" for="netPass">PASSWORD WI-FI</label>
+              <div class="secret"><input class="input" id="netPass" type="password" maxlength="64" autocomplete="new-password" autocapitalize="none" spellcheck="false"><button class="btn" type="button" data-reveal="netPass" aria-pressed="false">LIHAT</button></div>
+            </div>
             <div class="net-actions">
-              <button class="btn sm" id="btnWifiSave" type="button">Simpan ke ESP32</button>
+              <button class="btn sm" id="btnWifiSave" type="button">Simpan Wi-Fi</button>
               <button class="btn sm" id="btnNetStatus" type="button">Cek koneksi</button>
             </div>
+            <p class="net-result" id="wifiResult" role="status"></p>
             <ul class="net-list" id="netList"></ul>
-            <div id="brokerConfig">
+            <div class="net-config" id="brokerConfig">
             <p class="kicker">AKUN BROKER MQTT</p>
             <p class="hint">akun mqtt dari pemegang broker, bukan login server (ssh) atau node-red · akun salah membuat esp32 ditolak broker terus-menerus dan hanya bisa diperbaiki lewat kabel usb</p>
-            <label class="field"><span class="label">USER</span><input class="input" id="mqttUser" maxlength="64" spellcheck="false" autocomplete="off"></label>
-            <label class="field"><span class="label">PASSWORD</span><input class="input" id="mqttPass" type="password" maxlength="64" autocomplete="new-password"></label>
-            <div class="net-actions"><button class="btn sm" id="btnMqttSave" type="button">Simpan akun</button></div>
+            <label class="field"><span class="label">USER BROKER</span><input class="input" id="mqttUser" autocapitalize="none" maxlength="64" spellcheck="false" autocomplete="off"></label>
+            <div class="field">
+              <label class="label" for="mqttPass">PASSWORD BROKER</label>
+              <div class="secret"><input class="input" id="mqttPass" type="password" maxlength="64" autocomplete="new-password" autocapitalize="none" spellcheck="false"><button class="btn" type="button" data-reveal="mqttPass" aria-pressed="false">LIHAT</button></div>
+            </div>
+            <div class="net-actions"><button class="btn sm" id="btnMqttSave" type="button">Simpan akun broker</button></div>
+            <p class="net-result" id="mqttResult" role="status"></p>
             <details>
               <summary class="label">BROKER LANJUTAN</summary>
               <label class="field"><span class="label">HOST</span><input class="input" id="mqttHost" value="103-155-224-184.sslip.io" spellcheck="false"></label>

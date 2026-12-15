@@ -87,7 +87,7 @@ Riwayat node sensor dan dashboard web, diurutkan dari yang terlama. Status terki
 - **MQTT lewat Wi-Fi** (keputusan tim, spec `docs/superpowers/specs/2026-12-12-mqtt-wifi-design.md`, commit `e3b03bf`–dokumen): ESP32 sensor langsung ke broker `mqtts://103-155-224-184.sslip.io:8883` dengan esp-mqtt (`src/net.cpp`), menggantikan rencana UART ke ESP32-S3. Topik `event`/`log`/`status`/`cmd`, antrean offline 50 event, payload `boot_id` + `transport: "mqtt"` tanpa `delivered`. Wi-Fi (maksimal 3) dan akun broker diisi dari Pengaturan dashboard (hex, NVS, disensor di log). `bridge.mjs --mqtt` untuk dashboard tanpa kabel (log disk dan `/api/log` di bridge), flow Node-RED dengan MQTT In. Kontrak tim: `docs/mqtt.md`. Verifikasi: 44 skenario host, 233 unit test web, `pio run` (RAM 21,3%, flash 75,7%). Belum diuji di hardware atau broker asli; jaringan kampus menutup port 8883.
 - **Perbaikan dari uji cepat `ens6`** (`c3bf582`, `8919c19`): publish MQTT lewat task `net_tx` (antrean `esp_mqtt_client_enqueue` terlalu lambat dan membuang pesan >30 s), toleransi berat cocok max(10 g, 4%), beban tanpa tag dicatat di daftar firmware agar tidak mengeluarkan barang lain, barang yang dimasukkan lagi setelah scan konfirmasi menjadi `ITEM_ADDED`, dan sapu platform kosong dengan `ITEM_REMOVED` `match: "empty"`. Web, simulator, dan flow Node-RED mengenali `empty`. Verifikasi: 47 skenario host, 235 unit test, Playwright mode demo. Belum diuji di alat.
 
-## 14 Desember 2026 (commit `9fd187d`–sekarang)
+## 14 Desember 2026 (commit `9fd187d`–`cc41cc5`)
 
 Keputusan baru: K-14 sampai K-17 di [`keputusan.md`](keputusan.md). Spec: `docs/superpowers/specs/2026-12-14-dashboard-rfid-daring-design.md`.
 
@@ -124,3 +124,16 @@ Keputusan baru: K-14 sampai K-17 di [`keputusan.md`](keputusan.md). Spec: `docs/
 **Dokumen**
 
 - Audit sinkron dokumen dan kode (14 Des 2026): narasi UART/placeholder di `README.md`, `docs/firmware.md`, `docs/arsitektur.md`, dan `web/README.md` diganti; `docs/firmware.md` mendapat mesin keadaan pemasangan, format log `[SENSOR]`, aturan perintah jaringan (bagian 6.1), dan tabel parameter jaringan; status dan jurnal dinaikkan sesuai log `ens2`–`ens6`; `docs/keputusan.md` dibuat sebagai indeks keputusan bertanggal.
+
+## 15 Desember 2026
+
+**Firmware**
+
+- Penolakan akun oleh broker dicatat sebagai `[MQTT] Ditolak broker: user atau password salah (user "...", kode N)`, dan `NET` menampilkan `ditolak broker`. Sebelumnya hanya ada galat esp-mqtt `MQTT connect failed`.
+
+**Web dan alat uji**
+
+- Form Wi-Fi dan akun broker di Pengaturan: label kedua password dibedakan, tombol LIHAT, hasil simpan di bawah tombol, password baru dikosongkan setelah ESP32 tersambung, serta konfirmasi untuk password yang diapit tanda kutip/spasi dan password Wi-Fi kosong (yang menimpa password lama). Chip `mqtt ditolak broker` ditambahkan.
+- Verifikasi: 49 skenario host, 255 unit test web, `pio run`, dan Chrome headless mode demo. Belum diuji di hardware.
+
+**Uji di alat** (jurnal 3.5): broker masih menolak akun yang tersimpan di ESP32 (no. 1).

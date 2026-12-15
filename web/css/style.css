@@ -584,6 +584,14 @@ body.kiosk .live-value { font-size: var(--text-4xl); }
 
 /* Pengaturan Wi-Fi dan broker ESP32 */
 .net-config { margin-top: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
-.net-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.net-config[hidden] { display: none; }
+.net-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-2); }
+.secret { display: flex; gap: var(--space-3); }
+.secret .input { flex: 1; min-width: 0; }
+.net-result { margin: 0; font-size: var(--text-xs); line-height: var(--lh-normal); color: var(--text-muted); }
+.net-result:empty { display: none; }
+.net-result[data-tone="ok"] { color: var(--status-ok); }
+.net-result[data-tone="warn"] { color: var(--status-warn); }
+.net-result[data-tone="bad"] { color: var(--status-danger); }
 .net-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .net-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); color: var(--text-body); }

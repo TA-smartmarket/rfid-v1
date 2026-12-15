@@ -66,13 +66,14 @@ uint32_t wifiFailMs[NET_WIFI_MAX] = {};
 
 esp_mqtt_client_handle_t mqttClient = nullptr;
 bool mqttUp = false;
+int mqttRefusedCode = 0;  // Kode CONNACK penolakan terakhir; 0 bila belum ditolak atau akun sudah diganti.
 
 // Event dari task esp-mqtt ke loop utama.
 enum NetEventType : uint8_t { NEV_CONNECTED, NEV_DISCONNECTED, NEV_PUBLISHED, NEV_COMMAND, NEV_SENT,
-                              NEV_COMMAND_TOO_LONG };
+                              NEV_COMMAND_TOO_LONG, NEV_REFUSED };
 struct NetEvent {
   NetEventType type;
-  int msgId;  // NEV_COMMAND_TOO_LONG: panjang perintah yang dibuang.
+  int msgId;  // NEV_COMMAND_TOO_LONG: panjang perintah yang dibuang; NEV_REFUSED: kode penolakan broker.
   uint32_t seq;
   char data[NET_CMD_MAX];
 };
@@ -214,6 +215,11 @@ void mqttHandler(void *, esp_event_base_t, int32_t eventId, void *eventData) {
     case MQTT_EVENT_DISCONNECTED:
       event.type = NEV_DISCONNECTED;
       break;
+    case MQTT_EVENT_ERROR:
+      if (e->error_handle == nullptr || e->error_handle->error_type != MQTT_ERROR_TYPE_CONNECTION_REFUSED) return;
+      event.type = NEV_REFUSED;
+      event.msgId = static_cast<int>(e->error_handle->connect_return_code);
+      break;
     case MQTT_EVENT_PUBLISHED:
       event.type = NEV_PUBLISHED;
       event.msgId = e->msg_id;
@@ -247,6 +253,7 @@ void netStopMqtt() {
   esp_mqtt_client_destroy(mqttClient);
   mqttClient = nullptr;
   mqttUp = false;
+  mqttRefusedCode = 0;
 #ifdef NET_TX_TASK
   xSemaphoreGive(netClientLock);
 #endif
@@ -460,7 +467,7 @@ void netPrintStatus() {
   else logLine("[WIFI] Status: tidak terhubung; %u/%u jaringan tersimpan", static_cast<unsigned>(netWifiCount),
                static_cast<unsigned>(NET_WIFI_MAX));
   if (netUser[0] == '\0') logLine("[MQTT] Status: akun broker belum diisi; host %s:%u", netHost, static_cast<unsigned>(netPort));
-  else logLine("[MQTT] Status: %s; host %s:%u; user \"%s\"; antrean %u", mqttUp ? "terhubung" : "putus", netHost,
+  else logLine("[MQTT] Status: %s; host %s:%u; user \"%s\"; antrean %u", mqttUp ? "terhubung" : mqttRefusedCode ? "ditolak broker" : "putus", netHost,
                static_cast<unsigned>(netPort), netUser, static_cast<unsigned>(netQueueCount));
 }
 
@@ -514,12 +521,22 @@ void netService(NetCommandHandler onCommand) {
     switch (event.type) {
       case NEV_CONNECTED:
         mqttUp = true;
+        mqttRefusedCode = 0;
         logLine("[MQTT] Terhubung ke %s:%u", netHost, static_cast<unsigned>(netPort));
         netFlushQueue();
         break;
       case NEV_DISCONNECTED:
         if (mqttUp) logLine("[MQTT] Putus; menyambung ulang otomatis");
         mqttUp = false;
+        break;
+      case NEV_REFUSED:
+        // Tanpa ini akun broker yang salah hanya terlihat sebagai "MQTT connect failed" (kejadian 14-15 Des 2026).
+        mqttRefusedCode = event.msgId;
+        if (event.msgId == MQTT_CONNECTION_REFUSE_BAD_USERNAME || event.msgId == MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED) {
+          logLine("[MQTT] Ditolak broker: user atau password salah (user \"%s\", kode %d)", netUser, event.msgId);
+        } else {
+          logLine("[MQTT] Ditolak broker: kode %d", event.msgId);
+        }
         break;
       case NEV_SENT: {
         bool acked = false;

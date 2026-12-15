@@ -1131,6 +1131,38 @@ int main(int argc, char **argv) {
       net();
       net();
       assert(WiFi.ssid == "Lab" && WiFi.beginCalls == begins + 1);
+    } else if (scenario == "net_refused") {
+      // 15 Des 2026: akun broker salah harus terlihat di log, bukan hanya "MQTT connect failed" dari esp-mqtt.
+      connectAll();
+      const auto fail = [](esp_mqtt_error_type_t type, esp_mqtt_connect_return_code_t code) {
+        esp_mqtt_error_codes_t error = {type, code};
+        esp_mqtt_event_t e = {};
+        e.event_id = MQTT_EVENT_ERROR;
+        e.client = &mqtt.client;
+        e.error_handle = &error;
+        mqtt.handler(nullptr, "MQTT_EVENTS", MQTT_EVENT_ERROR, &e);
+        net();
+      };
+      mqttFire(MQTT_EVENT_DISCONNECTED);
+      net();
+      Serial.output.clear();
+      fail(MQTT_ERROR_TYPE_TCP_TRANSPORT, MQTT_CONNECTION_ACCEPTED);
+      assert(!printed("Ditolak broker"));
+      fail(MQTT_ERROR_TYPE_CONNECTION_REFUSED, MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED);
+      assert(printed("[MQTT] Ditolak broker: user atau password salah (user \"market\", kode 5)"));
+      command("NET");
+      assert(printed("[MQTT] Status: ditolak broker; host"));
+      fail(MQTT_ERROR_TYPE_CONNECTION_REFUSED, MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE);
+      assert(printed("[MQTT] Ditolak broker: kode 3"));
+      // Akun baru disimpan: status penolakan lama hilang, klien baru memakai password baru.
+      Serial.output.clear();
+      command("MQTT USER " + hex("market") + " " + hex("Sandi Baru"));
+      command("NET");
+      assert(mqtt.pass == "Sandi Baru" && printed("[MQTT] Status: putus; host"));
+      mqttFire(MQTT_EVENT_CONNECTED);
+      net();
+      command("NET");
+      assert(printed("[MQTT] Status: terhubung; host"));
     } else { assert(false); }
   }
   std::cout << Serial.output;

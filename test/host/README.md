@@ -8,7 +8,7 @@ python test/host/run.py
 
 Runner mengompilasi `src/main.cpp` dan `src/net.cpp` yang sebenarnya dengan pengganti API Arduino,
 HX711, MFRC522, SPI, Preferences, WiFi, dan esp-mqtt (`mocks.hpp`). Daftar skenario ada di variabel
-`scenarios` pada `run.py` (48 skenario per 14 Desember 2026). Setiap skenario berjalan di proses baru.
+`scenarios` pada `run.py` (49 skenario per 15 Desember 2026). Setiap skenario berjalan di proses baru.
 Semua file hasil kompilasi dibuat di direktori sementara dan dibersihkan otomatis.
 Output JSON diperiksa agar tetap valid, dengan `simulated: false` dan tanpa field `delivered`.
 

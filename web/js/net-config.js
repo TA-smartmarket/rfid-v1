@@ -57,6 +57,44 @@ export function redactFirmwareCommand(command) {
   return m ? `${m[1]} ${m[2]} (argumen disensor)` : command;
 }
 
+// Hasil untuk form Pengaturan dari satu baris log: { target: 'wifi'|'mqtt', tone, text }, atau null.
+// tone: wait (menunggu), ok, warn, bad. Baris MQTT_CLIENT berasal dari esp-mqtt dan hanya ada di Serial;
+// dipakai agar firmware sebelum 15 Des 2026 (tanpa "[MQTT] Ditolak broker") juga memberi hasil.
+const REFUSED = 'DITOLAK BROKER · USER ATAU PASSWORD SALAH';
+const FEEDBACK = [
+  [/^\[MQTT\] Akun disimpan/, 'mqtt', 'wait', () => 'TERSIMPAN DI ESP32 · MENUNGGU WI-FI ESP32'],
+  [/^\[MQTT\] Broker disimpan/, 'mqtt', 'wait', () => 'ALAMAT BROKER TERSIMPAN · MENUNGGU WI-FI ESP32'],
+  [/^\[MQTT\] Menyambung ke/, 'mqtt', 'wait', () => 'TERSIMPAN DI ESP32 · MENUNGGU JAWABAN BROKER…'],
+  [/^\[MQTT\] (?:Terhubung|Status: terhubung)/, 'mqtt', 'ok', () => 'DITERIMA BROKER · ESP32 TERHUBUNG'],
+  [/^\[MQTT\] Ditolak broker: (?!user)(.*)/, 'mqtt', 'bad', (m) => `DITOLAK BROKER · ${m[1].toUpperCase()}`],
+  [/^\[MQTT\] (?:Ditolak broker|Status: ditolak broker)/, 'mqtt', 'bad', () => REFUSED],
+  [/MQTT_CLIENT: MQTT connect failed/, 'mqtt', 'bad', () => REFUSED],
+  [/MQTT_CLIENT: Error transport connect/, 'mqtt', 'warn', () => 'BROKER TIDAK TERJANGKAU · CEK INTERNET HOTSPOT'],
+  [/^\[MQTT\] Status: akun broker belum diisi/, 'mqtt', 'warn', () => 'AKUN BROKER BELUM DIISI'],
+  [/^\[MQTT\] (Ditolak: .*)/, 'mqtt', 'bad', (m) => m[1]],
+  [/^\[WIFI\] Disimpan "(.*)" \(/, 'wifi', 'wait', (m) => `"${m[1]}" TERSIMPAN DI ESP32 · MENCARI JARINGAN…`],
+  [/^\[WIFI\] Menyambung "(.*)" \(/, 'wifi', 'wait', (m) => `MENYAMBUNG KE "${m[1]}"…`],
+  [/^\[WIFI\] Terhubung "(.*)" IP/, 'wifi', 'ok', (m) => `TERHUBUNG KE "${m[1]}"`],
+  [/^\[WIFI\] Gagal menyambung "(.*)" \(/, 'wifi', 'bad', (m) => `GAGAL KE "${m[1]}" · PASSWORD SALAH ATAU SINYAL LEMAH`],
+  [/^\[WIFI\] Jaringan tersimpan tidak ditemukan/, 'wifi', 'warn', () => 'JARINGAN TIDAK KELIHATAN · NYALAKAN HOTSPOT 2,4 GHZ'],
+  [/^\[WIFI\] (Ditolak.*)/, 'wifi', 'bad', (m) => m[1]],
+];
+export function netFeedback(line) {
+  for (const [re, target, tone, text] of FEEDBACK) {
+    const m = re.exec(line);
+    if (m) return { target, tone, text: text(m) };
+  }
+  return null;
+}
+
+// Password hasil salin-tempel sering membawa tanda kutip atau spasi (misalnya dari mqtt.local.json).
+// Hanya memperingatkan; nilainya tidak diubah karena bisa saja memang bagian dari password.
+export function secretWarning(secret) {
+  if (/^["']|["'],?$/.test(secret)) return 'Password diawali atau diakhiri tanda kutip.';
+  if (/^\s|\s$/.test(secret)) return 'Password diawali atau diakhiri spasi.';
+  return null;
+}
+
 export function createNetState() {
   return { wifi: { connected: false, ssid: null, ip: null, rssi: null }, mqtt: { state: 'unknown', queue: 0 }, networks: [] };
 }
@@ -80,6 +118,8 @@ export function applyNetLine(state, line) {
     state.networks = state.networks.filter((s) => s !== m[1]);
   } else if (/^\[MQTT\] Terhubung/.test(line) || /^\[MQTT\] Status: terhubung/.test(line)) {
     state.mqtt = { ...state.mqtt, state: 'up' };
+  } else if (/^\[MQTT\] (Ditolak broker|Status: ditolak broker)/.test(line)) {
+    state.mqtt = { ...state.mqtt, state: 'refused' };
   } else if (/^\[MQTT\] (Putus|Status: putus)/.test(line)) {
     state.mqtt = { ...state.mqtt, state: 'down' };
   } else if (/^\[MQTT\] Status: akun broker belum diisi/.test(line)) {

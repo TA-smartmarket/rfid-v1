@@ -15,6 +15,7 @@ import { SerialSource, serialSupported } from './sources/serial.js';
 import { DemoSource, DEMO_PRODUCTS } from './sources/demo.js';
 import {
   wifiAddCommand, wifiDelCommand, mqttUserCommand, mqttHostCommand, redactCommand, createNetState, applyNetLine,
+  netFeedback, secretWarning,
 } from './net-config.js';
 import { WebSocketSource } from './sources/websocket.js';
 import { checkServerSession } from './server-session.js';
@@ -221,6 +222,7 @@ function handleLine(line) {
   panel.line(r, now);
   ui.consoleLine(line, r, now);
   calPanel.line(r, now);
+  if (r.kind === 'log') showNetFeedback(netFeedback(line));
   if (r.kind === 'log' && applyNetLine(netState, line)) {
     renderNetList();
     dirty = true;
@@ -342,8 +344,8 @@ function trolleyViewModel(t, now) {
     const w = netState.wifi;
     chips.push(chip(w.connected ? `wifi ${w.rssi} dBm` : 'wifi putus', w.connected ? 'ok' : 'warn', w.ssid ? `Wi-Fi ${w.ssid} · IP ${w.ip}` : 'Wi-Fi ESP32'));
     const mq = netState.mqtt;
-    const mqText = { up: 'mqtt ✓', down: 'mqtt putus', unset: 'mqtt belum diisi' }[mq.state] ?? 'mqtt';
-    chips.push(chip(mq.queue ? `${mqText} · antrean ${mq.queue}` : mqText, mq.state === 'up' ? 'ok' : mq.state === 'unknown' ? '' : 'warn', 'Broker MQTT tim'));
+    const mqText = { up: 'mqtt ✓', down: 'mqtt putus', refused: 'mqtt ditolak broker', unset: 'mqtt belum diisi' }[mq.state] ?? 'mqtt';
+    chips.push(chip(mq.queue ? `${mqText} · antrean ${mq.queue}` : mqText, mq.state === 'up' ? 'ok' : mq.state === 'refused' ? 'bad' : mq.state === 'unknown' ? '' : 'warn', 'Broker MQTT tim'));
   }
 
   let subText;
@@ -741,9 +743,51 @@ function sendNetCommand(result) {
   sendCommand(result.command);
   return true;
 }
+// Hasil simpan tampil di bawah tombol. Password tetap di kolom sampai ESP32 benar-benar tersambung,
+// supaya yang ditolak bisa dilihat (LIHAT) dan diperbaiki tanpa mengetik ulang dari nol.
+const NET_FORMS = {
+  wifi: { result: 'wifiResult', pass: 'netPass', saving: false },
+  mqtt: { result: 'mqttResult', pass: 'mqttPass', saving: false },
+};
+function showNetFeedback(f) {
+  if (!f) return;
+  const form = NET_FORMS[f.target];
+  $(form.result).textContent = f.text;
+  $(form.result).dataset.tone = f.tone;
+  if (f.tone === 'ok' && form.saving) {
+    form.saving = false;
+    $(form.pass).value = '';
+    setReveal(form.pass, false);
+  }
+}
+function setReveal(id, shown) {
+  const button = document.querySelector(`[data-reveal="${id}"]`);
+  $(id).type = shown ? 'text' : 'password';
+  button.textContent = shown ? 'SEMBUNYI' : 'LIHAT';
+  button.setAttribute('aria-pressed', String(shown));
+}
+for (const button of document.querySelectorAll('[data-reveal]')) {
+  button.addEventListener('click', () => setReveal(button.dataset.reveal, $(button.dataset.reveal).type === 'password'));
+}
+function saveNetForm(target, result) {
+  const fail = (text) => showNetFeedback({ target, tone: 'bad', text });
+  if (result.error) return fail(result.error);
+  if (!source) return fail('DASHBOARD BELUM TERSAMBUNG KE ESP32 · KLIK SERIAL DULU');
+  const warning = secretWarning($(NET_FORMS[target].pass).value);
+  if (warning && !confirm(`${warning} Mungkin terbawa saat menyalin. Tetap simpan?`)) return undefined;
+  NET_FORMS[target].saving = true;
+  showNetFeedback({ target, tone: 'wait', text: 'MENGIRIM KE ESP32…' });
+  return sendCommand(result.command);
+}
 $('btnWifiSave').addEventListener('click', () => {
-  if (sendNetCommand(wifiAddCommand($('netSsid').value, $('netPass').value))) $('netPass').value = '';
+  const ssid = $('netSsid').value;
+  // Password kosong menimpa password lama dengan "jaringan terbuka".
+  if (ssid && !$('netPass').value && !confirm(`Password Wi-Fi kosong. Simpan "${ssid}" sebagai jaringan tanpa password?`)) return;
+  saveNetForm('wifi', wifiAddCommand(ssid, $('netPass').value));
 });
+for (const [input, button] of [['netPass', 'btnWifiSave'], ['mqttPass', 'btnMqttSave']]) {
+  $(input).addEventListener('keydown', (e) => { if (e.key === 'Enter') $(button).click(); });
+}
 $('btnNetStatus').addEventListener('click', async () => {
   await sendCommand('NET');
   await sendCommand('WIFI LIST');
@@ -752,9 +796,7 @@ $('netList').addEventListener('click', (e) => {
   const ssid = e.target.closest('button[data-ssid]')?.dataset.ssid;
   if (ssid !== undefined && confirm(`Hapus jaringan "${ssid}" dari ESP32?`)) sendNetCommand(wifiDelCommand(ssid));
 });
-$('btnMqttSave').addEventListener('click', () => {
-  if (sendNetCommand(mqttUserCommand($('mqttUser').value, $('mqttPass').value))) $('mqttPass').value = '';
-});
+$('btnMqttSave').addEventListener('click', () => saveNetForm('mqtt', mqttUserCommand($('mqttUser').value.trim(), $('mqttPass').value)));
 $('btnMqttHost').addEventListener('click', () => sendNetCommand(mqttHostCommand($('mqttHost').value.trim(), $('mqttPort').value)));
 renderNetList();
 

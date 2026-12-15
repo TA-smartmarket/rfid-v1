@@ -326,7 +326,7 @@ Spec: `docs/superpowers/specs/2026-12-12-mqtt-wifi-design.md` (12 Des 2026), dip
 - Panjang perintah `cmd` maksimal 223 karakter (`NET_CMD_MAX` 224 termasuk terminator; `WIFI ADD` terpanjang 202 karakter). Sebelum 14 Des 2026 batasnya 39 karakter dan perintah lebih panjang dibuang tanpa log.
 - Gema perintah (`[MQTT] Perintah dari topik cmd: …` dan `[RX-SIMULASI] Perintah ESP utama: …`) memakai `netRedactCommand()`: argumen `WIFI`/`MQTT` diganti `(argumen disensor)`. Sebelum 14 Des 2026 gema ini mencetak perintah utuh, sehingga `WIFI ADD` pendek lewat `cmd` akan membocorkan password hex ke topik `log`.
 - Sebelum 14 Des 2026 hanya `T`, `S`, dan `PING` yang diterima dari jaringan, dan semua perintah `WIFI`/`MQTT`/`NET` ditolak.
-- **Log status:** `[WIFI] Terhubung "<ssid>" IP <ip> RSSI <n> dBm`, `[WIFI] Putus dari …`, `[MQTT] Terhubung ke …`, `[MQTT] Putus …`, `[MQTT] Terkirim seq=N`, `[MQTT] Mengirim N payload dari antrean`.
+- **Log status:** `[WIFI] Terhubung "<ssid>" IP <ip> RSSI <n> dBm`, `[WIFI] Putus dari …`, `[MQTT] Terhubung ke …`, `[MQTT] Putus …`, `[MQTT] Ditolak broker: user atau password salah (user "<user>", kode <n>)` (sejak 15 Des 2026; penolakan lain: `[MQTT] Ditolak broker: kode <n>`), `[MQTT] Terkirim seq=N`, `[MQTT] Mengirim N payload dari antrean`.
 - **Batasan:** kredensial di NVS tanpa enkripsi; isi topik `cmd` (termasuk password Wi-Fi dalam hex) dapat dibaca pemegang akun broker; mode TLS tanpa verifikasi tidak tersedia (klaim `CONFIG_ESP_TLS_INSECURE` mati di core belum diverifikasi dari repo); jaringan kampus menutup 8883 dan membelokkan DNS `*.sslip.io`. Pengaruh Wi-Fi terhadap noise HX711 belum diukur.
 
 | Parameter jaringan | Nilai | Keterangan |
